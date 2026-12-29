@@ -2,7 +2,7 @@
 
 <#
 .SYNOPSIS
-    Windows Bootstrap v0.3.0
+    Windows Bootstrap v0.4.0
 
 .DESCRIPTION
     Windows 11 workstation bootstrap.
@@ -31,7 +31,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$BootstrapVersion = "0.3.0"
+$BootstrapVersion = "0.4.0"
 $ProjectRoot = $PSScriptRoot
 
 $ManifestNames = @{
@@ -317,30 +317,67 @@ function Invoke-DriverStage {
 
 function Invoke-OneDriveStage {
 
-    Write-Section "OneDrive Configuration Validation"
+    Write-Section "OneDrive Configuration"
 
     if (-not (Test-Path -LiteralPath $OneDriveScript -PathType Leaf)) {
-        throw "OneDrive validation script not found: $OneDriveScript"
+        throw "OneDrive setup script not found: $OneDriveScript"
     }
 
-    & $OneDriveScript
+    $Arguments = @()
+
+    if ($Install) {
+
+        Write-Host ""
+        Write-Host "OneDrive configuration is optional."
+        Write-Host "The setup can prepare C:\mnt if necessary."
+        Write-Host "It will not move files or modify the registry."
+
+        $Answer = Read-Host "Prepare OneDrive directory? [S/N]"
+
+        if ($Answer -match '^[Ss]$') {
+            $Arguments += "-Prepare"
+        }
+        else {
+            Write-Host "Directory preparation skipped."
+        }
+    }
+    else {
+        Write-Host "Simulation mode: validating existing OneDrive configuration."
+    }
+
+    & $OneDriveScript @Arguments
 
     $OneDriveExitCode = $LASTEXITCODE
 
-    if ($OneDriveExitCode -ne 0) {
+    switch ($OneDriveExitCode) {
 
-        Add-StageResult -Stage "OneDrive" -Status "Attention" `
-            -Details "Folder locations require configuration"
+        0 {
+            Add-StageResult `
+                -Stage "OneDrive" `
+                -Status "Validated" `
+                -Details "Folder locations match expected configuration"
+        }
 
-        Write-Host ""
-        Write-Host "OneDrive requires manual configuration." -ForegroundColor Yellow
-        Write-Host "No files or registry settings were modified."
+        2 {
+            Add-StageResult `
+                -Stage "OneDrive" `
+                -Status "Attention" `
+                -Details "Manual OneDrive configuration required"
 
-        return
+            Write-Host ""
+            Write-Host "OneDrive requires manual configuration." `
+                -ForegroundColor Yellow
+        }
+
+        default {
+            Add-StageResult `
+                -Stage "OneDrive" `
+                -Status "Failed" `
+                -Details "Setup exit code: $OneDriveExitCode"
+
+            throw "OneDrive setup failed with exit code $OneDriveExitCode"
+        }
     }
-
-    Add-StageResult -Stage "OneDrive" -Status "Completed" `
-        -Details "Folder locations validated"
 }
 
 function Show-FinalSummary {
