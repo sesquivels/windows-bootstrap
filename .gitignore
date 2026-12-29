@@ -3,6 +3,9 @@ Thumbs.db
 Desktop.ini
 *.lnk
 
+# Local machine inventory
+packages/inventory.json
+
 # PowerShell
 *.ps1xml
 *.psm1.bak
