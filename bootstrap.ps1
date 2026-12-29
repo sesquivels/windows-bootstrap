@@ -5,24 +5,42 @@
     Windows Bootstrap v0.4.0
 
 .DESCRIPTION
-    Windows 11 workstation bootstrap.
+    Modular Windows 11 workstation bootstrap.
 
     Features:
-    - Windows and WinGet validation
+    - Environment and WinGet validation
     - Package manifest selection
     - Simulation by default
     - Optional WinGet installation
-    - Hardware profile detection
+    - Hardware driver profiles
     - Assisted driver configuration
-    - OneDrive folder validation
-    - Local execution logs
+    - OneDrive validation and preparation
+    - PS-ColorScripts setup
+    - PowerShell 7 profile restoration
+    - Execution logs
+    - Stage summary
 
-    Compatible with Windows PowerShell 5.1 and PowerShell 7.
+    Compatible with:
+    - Windows PowerShell 5.1
+    - PowerShell 7
+
+.NOTES
+    Installation requires -Install and confirmation.
+
+    BIOS and firmware are not automatically updated.
+    OneDrive files are not automatically moved.
+    Existing PowerShell profiles require confirmation
+    and verified backups before replacement.
 #>
 
 [CmdletBinding()]
 param(
-    [ValidateSet("Essential", "Development", "Optional", "Full")]
+    [ValidateSet(
+        "Essential",
+        "Development",
+        "Optional",
+        "Full"
+    )]
     [string]$Profile = "Essential",
 
     [switch]$Install
@@ -30,6 +48,10 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+
+# ============================================================
+# CONFIGURATION
+# ============================================================
 
 $BootstrapVersion = "0.4.0"
 $ProjectRoot = $PSScriptRoot
@@ -40,20 +62,39 @@ $ManifestNames = @{
     Optional    = "optional.json"
 }
 
-$LogRoot = Join-Path $env:LOCALAPPDATA "WindowsBootstrap\Logs"
+$LogRoot = Join-Path $env:LOCALAPPDATA `
+    "WindowsBootstrap\Logs"
 
-$DriverScript = Join-Path $ProjectRoot "scripts\setup-drivers.ps1"
-$OneDriveScript = Join-Path $ProjectRoot "scripts\setup-onedrive.ps1"
+$DriverScript = Join-Path $ProjectRoot `
+    "scripts\setup-drivers.ps1"
+
+$OneDriveScript = Join-Path $ProjectRoot `
+    "scripts\setup-onedrive.ps1"
+
+$ColorScriptsScript = Join-Path $ProjectRoot `
+    "scripts\setup-colorscripts.ps1"
+
+$PowerShellScript = Join-Path $ProjectRoot `
+    "scripts\setup-powershell.ps1"
 
 $StageResults = @()
+$OneDriveReady = $false
+
+# ============================================================
+# OUTPUT HELPERS
+# ============================================================
 
 function Write-Section {
     param([string]$Title)
 
     Write-Host ""
-    Write-Host "==================================================" -ForegroundColor Cyan
+    Write-Host "==================================================" `
+        -ForegroundColor Cyan
+
     Write-Host " $Title" -ForegroundColor Cyan
-    Write-Host "==================================================" -ForegroundColor Cyan
+
+    Write-Host "==================================================" `
+        -ForegroundColor Cyan
 }
 
 function Add-StageResult {
@@ -70,6 +111,10 @@ function Add-StageResult {
     }
 }
 
+# ============================================================
+# ENVIRONMENT VALIDATION
+# ============================================================
+
 function Test-Environment {
 
     Write-Section "Environment"
@@ -80,11 +125,16 @@ function Test-Environment {
     Write-Host "Operating system  : $([Environment]::OSVersion.VersionString)"
     Write-Host "Project directory : $ProjectRoot"
 
-    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+    if (
+        [Environment]::OSVersion.Platform -ne
+        [PlatformID]::Win32NT
+    ) {
         throw "Windows Bootstrap requires Windows."
     }
 
-    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+    $Winget = Get-Command winget -ErrorAction SilentlyContinue
+
+    if (-not $Winget) {
         throw "WinGet was not found. Install or repair App Installer first."
     }
 
@@ -97,14 +147,21 @@ function Test-Environment {
         throw "WinGet did not execute successfully."
     }
 
-    Add-StageResult -Stage "Environment" -Status "Completed" `
+    Add-StageResult `
+        -Stage "Environment" `
+        -Status "Completed" `
         -Details "Windows and WinGet detected"
 }
+
+# ============================================================
+# PROFILE SELECTION
+# ============================================================
 
 function Get-SelectedProfiles {
     param([string]$SelectedProfile)
 
     switch ($SelectedProfile) {
+
         "Essential" {
             return @("Essential")
         }
@@ -118,19 +175,33 @@ function Get-SelectedProfiles {
         }
 
         "Full" {
-            return @("Essential", "Development", "Optional")
+            return @(
+                "Essential",
+                "Development",
+                "Optional"
+            )
         }
     }
 }
 
+# ============================================================
+# MANIFEST READING
+# ============================================================
+
 function Get-ManifestPackages {
     param([string]$ManifestPath)
 
-    if (-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) {
+    if (
+        -not (
+            Test-Path -LiteralPath $ManifestPath -PathType Leaf
+        )
+    ) {
         throw "Manifest not found: $ManifestPath"
     }
 
-    $Manifest = Get-Content -LiteralPath $ManifestPath -Raw |
+    $Manifest = Get-Content `
+        -LiteralPath $ManifestPath `
+        -Raw |
         ConvertFrom-Json
 
     if (-not $Manifest.Sources) {
@@ -146,7 +217,11 @@ function Get-ManifestPackages {
 
             foreach ($Package in $Source.Packages) {
 
-                if ([string]::IsNullOrWhiteSpace($Package.PackageIdentifier)) {
+                if (
+                    [string]::IsNullOrWhiteSpace(
+                        $Package.PackageIdentifier
+                    )
+                ) {
                     throw "PackageIdentifier missing in $ManifestPath"
                 }
 
@@ -157,6 +232,10 @@ function Get-ManifestPackages {
 
     return $Packages
 }
+
+# ============================================================
+# INSTALLATION PLAN
+# ============================================================
 
 function Get-InstallationPlan {
     param([string[]]$SelectedProfiles)
@@ -172,7 +251,9 @@ function Get-InstallationPlan {
             Join-Path $ProjectRoot "packages"
         ) $ManifestNames[$Selected]
 
-        $Packages = @(Get-ManifestPackages -ManifestPath $ManifestPath)
+        $Packages = @(
+            Get-ManifestPackages -ManifestPath $ManifestPath
+        )
 
         Write-Host ""
         Write-Host "Category: $Selected" -ForegroundColor Yellow
@@ -192,7 +273,9 @@ function Get-InstallationPlan {
         $AllPackages += $Packages
     }
 
-    $UniquePackages = @($AllPackages | Sort-Object -Unique)
+    $UniquePackages = @(
+        $AllPackages | Sort-Object -Unique
+    )
 
     if ($UniquePackages.Count -ne $AllPackages.Count) {
         throw "Duplicate package identifiers detected."
@@ -205,26 +288,36 @@ function Get-InstallationPlan {
     Write-Host "Unique packages  : $($UniquePackages.Count)"
 
     if ($Install) {
-        Write-Host "Execution mode   : INSTALLATION REQUESTED" -ForegroundColor Yellow
+        Write-Host "Execution mode   : INSTALLATION REQUESTED" `
+            -ForegroundColor Yellow
     }
     else {
-        Write-Host "Execution mode   : Simulation only" -ForegroundColor Green
+        Write-Host "Execution mode   : Simulation only" `
+            -ForegroundColor Green
     }
 
     return $Plan
 }
 
+# ============================================================
+# WINGET INSTALLATION
+# ============================================================
+
 function Invoke-PackageCategory {
     param([object]$Item)
 
     Write-Host ""
-    Write-Host "Processing category: $($Item.Category)" -ForegroundColor Cyan
+    Write-Host "Processing category: $($Item.Category)" `
+        -ForegroundColor Cyan
 
     if (-not $Install) {
 
-        Write-Host "[SIMULATION] No packages installed." -ForegroundColor Green
+        Write-Host "[SIMULATION] No packages installed." `
+            -ForegroundColor Green
 
-        Add-StageResult -Stage $Item.Category -Status "Simulated" `
+        Add-StageResult `
+            -Stage $Item.Category `
+            -Status "Simulated" `
             -Details "$($Item.Packages.Count) packages"
 
         return
@@ -245,23 +338,36 @@ function Invoke-PackageCategory {
 
     if ($WingetExitCode -ne 0) {
 
-        Add-StageResult -Stage $Item.Category -Status "Failed" `
+        Add-StageResult `
+            -Stage $Item.Category `
+            -Status "Failed" `
             -Details "WinGet exit code: $WingetExitCode"
 
         throw "WinGet failed for category $($Item.Category): $WingetExitCode"
     }
 
-    Write-Host "Category completed: $($Item.Category)" -ForegroundColor Green
+    Write-Host "Category completed: $($Item.Category)" `
+        -ForegroundColor Green
 
-    Add-StageResult -Stage $Item.Category -Status "Completed" `
+    Add-StageResult `
+        -Stage $Item.Category `
+        -Status "Completed" `
         -Details "WinGet completed successfully"
 }
+
+# ============================================================
+# DRIVER CONFIGURATION
+# ============================================================
 
 function Invoke-DriverStage {
 
     Write-Section "Driver Configuration"
 
-    if (-not (Test-Path -LiteralPath $DriverScript -PathType Leaf)) {
+    if (
+        -not (
+            Test-Path -LiteralPath $DriverScript -PathType Leaf
+        )
+    ) {
         throw "Driver setup script not found: $DriverScript"
     }
 
@@ -271,14 +377,21 @@ function Invoke-DriverStage {
 
         & $DriverScript
 
-        if ($LASTEXITCODE -ne 0) {
-            Add-StageResult -Stage "Drivers" -Status "Failed" `
+        $DriverExitCode = $LASTEXITCODE
+
+        if ($DriverExitCode -ne 0) {
+
+            Add-StageResult `
+                -Stage "Drivers" `
+                -Status "Failed" `
                 -Details "Driver simulation returned an error"
 
             throw "Driver simulation failed."
         }
 
-        Add-StageResult -Stage "Drivers" -Status "Simulated" `
+        Add-StageResult `
+            -Stage "Drivers" `
+            -Status "Simulated" `
             -Details "Hardware detection only"
 
         return
@@ -293,7 +406,9 @@ function Invoke-DriverStage {
 
         Write-Host "Driver configuration skipped."
 
-        Add-StageResult -Stage "Drivers" -Status "Skipped" `
+        Add-StageResult `
+            -Stage "Drivers" `
+            -Status "Skipped" `
             -Details "User declined"
 
         return
@@ -305,21 +420,33 @@ function Invoke-DriverStage {
 
     if ($DriverExitCode -ne 0) {
 
-        Add-StageResult -Stage "Drivers" -Status "Failed" `
+        Add-StageResult `
+            -Stage "Drivers" `
+            -Status "Failed" `
             -Details "Driver setup exit code: $DriverExitCode"
 
         throw "Driver setup failed."
     }
 
-    Add-StageResult -Stage "Drivers" -Status "Assisted" `
-        -Details "Manual driver review required"
+    Add-StageResult `
+        -Stage "Drivers" `
+        -Status "Assisted" `
+        -Details "Manual driver review may be required"
 }
+
+# ============================================================
+# ONEDRIVE CONFIGURATION
+# ============================================================
 
 function Invoke-OneDriveStage {
 
     Write-Section "OneDrive Configuration"
 
-    if (-not (Test-Path -LiteralPath $OneDriveScript -PathType Leaf)) {
+    if (
+        -not (
+            Test-Path -LiteralPath $OneDriveScript -PathType Leaf
+        )
+    ) {
         throw "OneDrive setup script not found: $OneDriveScript"
     }
 
@@ -352,6 +479,8 @@ function Invoke-OneDriveStage {
     switch ($OneDriveExitCode) {
 
         0 {
+            $script:OneDriveReady = $true
+
             Add-StageResult `
                 -Stage "OneDrive" `
                 -Status "Validated" `
@@ -359,6 +488,8 @@ function Invoke-OneDriveStage {
         }
 
         2 {
+            $script:OneDriveReady = $false
+
             Add-StageResult `
                 -Stage "OneDrive" `
                 -Status "Attention" `
@@ -370,6 +501,8 @@ function Invoke-OneDriveStage {
         }
 
         default {
+            $script:OneDriveReady = $false
+
             Add-StageResult `
                 -Stage "OneDrive" `
                 -Status "Failed" `
@@ -379,6 +512,146 @@ function Invoke-OneDriveStage {
         }
     }
 }
+
+# ============================================================
+# PS-COLORSCRIPTS
+# ============================================================
+
+function Invoke-ColorScriptsStage {
+
+    Write-Section "PS-ColorScripts Configuration"
+
+    if (
+        -not (
+            Test-Path -LiteralPath $ColorScriptsScript -PathType Leaf
+        )
+    ) {
+        throw "PS-ColorScripts setup script not found: $ColorScriptsScript"
+    }
+
+    if (-not $Install) {
+
+        & $ColorScriptsScript
+    }
+    else {
+
+        if (-not $script:OneDriveReady) {
+
+            Write-Host "OneDrive configuration requires attention." `
+                -ForegroundColor Yellow
+
+            Write-Host "PS-ColorScripts installation deferred."
+
+            Add-StageResult `
+                -Stage "PS-ColorScripts" `
+                -Status "Skipped" `
+                -Details "OneDrive dependency not ready"
+
+            return
+        }
+
+        & $ColorScriptsScript -Install
+    }
+
+    $StageExitCode = $LASTEXITCODE
+
+    if ($StageExitCode -ne 0) {
+
+        Add-StageResult `
+            -Stage "PS-ColorScripts" `
+            -Status "Failed" `
+            -Details "Exit code: $StageExitCode"
+
+        throw "PS-ColorScripts setup failed."
+    }
+
+    if ($Install) {
+
+        Add-StageResult `
+            -Stage "PS-ColorScripts" `
+            -Status "Assisted" `
+            -Details "Installer executed; review module status"
+    }
+    else {
+
+        Add-StageResult `
+            -Stage "PS-ColorScripts" `
+            -Status "Simulated" `
+            -Details "Module detection completed"
+    }
+}
+
+# ============================================================
+# POWERSHELL 7 PROFILE
+# ============================================================
+
+function Invoke-PowerShellStage {
+
+    Write-Section "PowerShell Profile Configuration"
+
+    if (
+        -not (
+            Test-Path -LiteralPath $PowerShellScript -PathType Leaf
+        )
+    ) {
+        throw "PowerShell setup script not found: $PowerShellScript"
+    }
+
+    if ($Install -and -not $script:OneDriveReady) {
+
+        Write-Host "PowerShell profile restoration deferred." `
+            -ForegroundColor Yellow
+
+        Write-Host "Configure OneDrive before restoring the profile."
+
+        Add-StageResult `
+            -Stage "PowerShell Profile" `
+            -Status "Skipped" `
+            -Details "OneDrive dependency not ready"
+
+        return
+    }
+
+    if (-not $Install) {
+
+        & $PowerShellScript
+    }
+    else {
+
+        & $PowerShellScript -Install
+    }
+
+    $StageExitCode = $LASTEXITCODE
+
+    if ($StageExitCode -ne 0) {
+
+        Add-StageResult `
+            -Stage "PowerShell Profile" `
+            -Status "Failed" `
+            -Details "Exit code: $StageExitCode"
+
+        throw "PowerShell profile setup failed."
+    }
+
+    if ($Install) {
+
+        Add-StageResult `
+            -Stage "PowerShell Profile" `
+            -Status "Assisted" `
+            -Details "Profile installer executed"
+    }
+    else {
+
+        Add-StageResult `
+            -Stage "PowerShell Profile" `
+            -Status "Simulated" `
+            -Details "Profile detection and comparison completed"
+    }
+}
+
+# ============================================================
+# FINAL SUMMARY
+# ============================================================
 
 function Show-FinalSummary {
 
@@ -398,20 +671,35 @@ function Show-FinalSummary {
     }
 }
 
+# ============================================================
+# LOGGING
+# ============================================================
+
 function Start-BootstrapLogging {
 
     if (-not (Test-Path -LiteralPath $LogRoot)) {
-        New-Item -ItemType Directory -Path $LogRoot -Force |
+
+        New-Item `
+            -ItemType Directory `
+            -Path $LogRoot `
+            -Force |
             Out-Null
     }
 
     $Timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
-    $LogFile = Join-Path $LogRoot "bootstrap-$Timestamp-$PID.log"
 
-    Start-Transcript -Path $LogFile -NoClobber | Out-Null
+    $LogFile = Join-Path $LogRoot `
+        "bootstrap-$Timestamp-$PID.log"
+
+    Start-Transcript -Path $LogFile -NoClobber |
+        Out-Null
 
     return $LogFile
 }
+
+# ============================================================
+# MAIN EXECUTION
+# ============================================================
 
 $TranscriptStarted = $false
 $ExitCode = 0
@@ -425,7 +713,15 @@ try {
 
     Write-Host "Log file: $LogFile"
 
+    # --------------------------------------------------------
+    # Environment
+    # --------------------------------------------------------
+
     Test-Environment
+
+    # --------------------------------------------------------
+    # Installation plan
+    # --------------------------------------------------------
 
     $SelectedProfiles = @(
         Get-SelectedProfiles -SelectedProfile $Profile
@@ -434,6 +730,10 @@ try {
     $Plan = @(
         Get-InstallationPlan -SelectedProfiles $SelectedProfiles
     )
+
+    # --------------------------------------------------------
+    # Installation confirmation
+    # --------------------------------------------------------
 
     $Proceed = $true
 
@@ -447,37 +747,63 @@ try {
         $Confirmation = Read-Host "Type INSTALL to continue"
 
         if ($Confirmation -cne "INSTALL") {
+
             $Proceed = $false
 
-            Write-Host "Installation cancelled." -ForegroundColor Yellow
+            Write-Host "Installation cancelled." `
+                -ForegroundColor Yellow
 
-            Add-StageResult -Stage "Installation" -Status "Skipped" `
+            Add-StageResult `
+                -Stage "Installation" `
+                -Status "Skipped" `
                 -Details "User cancelled"
         }
     }
 
+    # --------------------------------------------------------
+    # Execution stages
+    # --------------------------------------------------------
+
     if ($Proceed) {
 
         # Stage 1: Essential applications
+
         foreach ($Item in $Plan) {
+
             if ($Item.Category -eq "Essential") {
                 Invoke-PackageCategory -Item $Item
             }
         }
 
         # Stage 2: Hardware drivers
+
         Invoke-DriverStage
 
         # Stage 3: Remaining applications
+
         foreach ($Item in $Plan) {
+
             if ($Item.Category -ne "Essential") {
                 Invoke-PackageCategory -Item $Item
             }
         }
 
-        # Stage 4: OneDrive validation
+        # Stage 4: OneDrive
+
         Invoke-OneDriveStage
+
+        # Stage 5: PS-ColorScripts
+
+        Invoke-ColorScriptsStage
+
+        # Stage 6: PowerShell 7 profile
+
+        Invoke-PowerShellStage
     }
+
+    # --------------------------------------------------------
+    # Summary
+    # --------------------------------------------------------
 
     Show-FinalSummary
 
@@ -487,7 +813,8 @@ try {
 catch {
 
     Write-Host ""
-    Write-Host "Bootstrap failed: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "Bootstrap failed: $($_.Exception.Message)" `
+        -ForegroundColor Red
 
     if ($StageResults.Count -gt 0) {
         Show-FinalSummary
