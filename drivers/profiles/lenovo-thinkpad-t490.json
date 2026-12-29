@@ -1,0 +1,15 @@
+{
+  "ProfileName": "Lenovo ThinkPad T490",
+  "ProfileVersion": "0.3.0",
+  "Manufacturer": "LENOVO",
+  "Model": "ThinkPad T490",
+  "MachineTypes": [
+    "20N2",
+    "20N3"
+  ],
+  "DriverProvider": "Lenovo",
+  "UpdateMethod": "LenovoVantage",
+  "RequireConfirmation": true,
+  "AllowAutomaticBIOSUpdate": false,
+  "AllowAutomaticFirmwareUpdate": false
+}

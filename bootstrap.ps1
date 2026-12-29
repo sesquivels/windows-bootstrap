@@ -2,19 +2,22 @@
 
 <#
 .SYNOPSIS
-    Windows Bootstrap v0.2.0
+    Windows Bootstrap v0.3.0
 
 .DESCRIPTION
-    Validates Windows and WinGet, reads package manifests,
-    previews installations, and optionally installs applications.
+    Windows 11 workstation bootstrap.
+
+    Features:
+    - Windows and WinGet validation
+    - Package manifest selection
+    - Simulation by default
+    - Optional WinGet installation
+    - Hardware profile detection
+    - Assisted driver configuration
+    - OneDrive folder validation
+    - Local execution logs
 
     Compatible with Windows PowerShell 5.1 and PowerShell 7.
-
-.EXAMPLE
-    .\bootstrap.ps1 -Profile Full
-
-.EXAMPLE
-    .\bootstrap.ps1 -Profile Essential -Install
 #>
 
 [CmdletBinding()]
@@ -28,7 +31,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$BootstrapVersion = "0.2.0"
+$BootstrapVersion = "0.3.0"
 $ProjectRoot = $PSScriptRoot
 
 $ManifestNames = @{
@@ -39,6 +42,11 @@ $ManifestNames = @{
 
 $LogRoot = Join-Path $env:LOCALAPPDATA "WindowsBootstrap\Logs"
 
+$DriverScript = Join-Path $ProjectRoot "scripts\setup-drivers.ps1"
+$OneDriveScript = Join-Path $ProjectRoot "scripts\setup-onedrive.ps1"
+
+$StageResults = @()
+
 function Write-Section {
     param([string]$Title)
 
@@ -48,7 +56,22 @@ function Write-Section {
     Write-Host "==================================================" -ForegroundColor Cyan
 }
 
+function Add-StageResult {
+    param(
+        [string]$Stage,
+        [string]$Status,
+        [string]$Details
+    )
+
+    $script:StageResults += [PSCustomObject]@{
+        Stage   = $Stage
+        Status  = $Status
+        Details = $Details
+    }
+}
+
 function Test-Environment {
+
     Write-Section "Environment"
 
     Write-Host "Bootstrap version : $BootstrapVersion"
@@ -61,9 +84,7 @@ function Test-Environment {
         throw "Windows Bootstrap requires Windows."
     }
 
-    $WinGetCommand = Get-Command winget -ErrorAction SilentlyContinue
-
-    if (-not $WinGetCommand) {
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
         throw "WinGet was not found. Install or repair App Installer first."
     }
 
@@ -75,6 +96,9 @@ function Test-Environment {
     if ($LASTEXITCODE -ne 0) {
         throw "WinGet did not execute successfully."
     }
+
+    Add-StageResult -Stage "Environment" -Status "Completed" `
+        -Details "Windows and WinGet detected"
 }
 
 function Get-SelectedProfiles {
@@ -171,7 +195,7 @@ function Get-InstallationPlan {
     $UniquePackages = @($AllPackages | Sort-Object -Unique)
 
     if ($UniquePackages.Count -ne $AllPackages.Count) {
-        throw "Duplicate package identifiers detected across selected manifests."
+        throw "Duplicate package identifiers detected."
     }
 
     Write-Section "Summary"
@@ -190,77 +214,151 @@ function Get-InstallationPlan {
     return $Plan
 }
 
-function Invoke-PackageInstallation {
-    param([object[]]$Plan)
-
-    Write-Section "Installation Confirmation"
-
-    Write-Host "The following categories will be processed:" -ForegroundColor Yellow
-
-    foreach ($Item in $Plan) {
-        Write-Host "  $($Item.Category)"
-    }
+function Invoke-PackageCategory {
+    param([object]$Item)
 
     Write-Host ""
-    Write-Host "WinGet may download software and modify Windows." -ForegroundColor Yellow
-    Write-Host "Installed applications will not be upgraded."
+    Write-Host "Processing category: $($Item.Category)" -ForegroundColor Cyan
 
-    $Confirmation = Read-Host "Type INSTALL to continue"
+    if (-not $Install) {
 
-    if ($Confirmation -cne "INSTALL") {
-        Write-Host "Installation cancelled." -ForegroundColor Yellow
-        return $false
+        Write-Host "[SIMULATION] No packages installed." -ForegroundColor Green
+
+        Add-StageResult -Stage $Item.Category -Status "Simulated" `
+            -Details "$($Item.Packages.Count) packages"
+
+        return
     }
 
-    Write-Section "Installing Applications"
+    $Arguments = @(
+        "import"
+        "--import-file"
+        $Item.ManifestPath
+        "--no-upgrade"
+        "--accept-package-agreements"
+        "--accept-source-agreements"
+    )
 
-    $Failures = @()
+    & winget @Arguments
 
-    foreach ($Item in $Plan) {
+    $WingetExitCode = $LASTEXITCODE
+
+    if ($WingetExitCode -ne 0) {
+
+        Add-StageResult -Stage $Item.Category -Status "Failed" `
+            -Details "WinGet exit code: $WingetExitCode"
+
+        throw "WinGet failed for category $($Item.Category): $WingetExitCode"
+    }
+
+    Write-Host "Category completed: $($Item.Category)" -ForegroundColor Green
+
+    Add-StageResult -Stage $Item.Category -Status "Completed" `
+        -Details "WinGet completed successfully"
+}
+
+function Invoke-DriverStage {
+
+    Write-Section "Driver Configuration"
+
+    if (-not (Test-Path -LiteralPath $DriverScript -PathType Leaf)) {
+        throw "Driver setup script not found: $DriverScript"
+    }
+
+    if (-not $Install) {
+
+        Write-Host "Running driver detection in simulation mode."
+
+        & $DriverScript
+
+        if ($LASTEXITCODE -ne 0) {
+            Add-StageResult -Stage "Drivers" -Status "Failed" `
+                -Details "Driver simulation returned an error"
+
+            throw "Driver simulation failed."
+        }
+
+        Add-StageResult -Stage "Drivers" -Status "Simulated" `
+            -Details "Hardware detection only"
+
+        return
+    }
+
+    Write-Host "Driver configuration is optional."
+    Write-Host "BIOS and firmware updates are not automated."
+
+    $Answer = Read-Host "Configure drivers for this computer? [S/N]"
+
+    if ($Answer -notmatch '^[Ss]$') {
+
+        Write-Host "Driver configuration skipped."
+
+        Add-StageResult -Stage "Drivers" -Status "Skipped" `
+            -Details "User declined"
+
+        return
+    }
+
+    & $DriverScript -Install
+
+    $DriverExitCode = $LASTEXITCODE
+
+    if ($DriverExitCode -ne 0) {
+
+        Add-StageResult -Stage "Drivers" -Status "Failed" `
+            -Details "Driver setup exit code: $DriverExitCode"
+
+        throw "Driver setup failed."
+    }
+
+    Add-StageResult -Stage "Drivers" -Status "Assisted" `
+        -Details "Manual driver review required"
+}
+
+function Invoke-OneDriveStage {
+
+    Write-Section "OneDrive Configuration Validation"
+
+    if (-not (Test-Path -LiteralPath $OneDriveScript -PathType Leaf)) {
+        throw "OneDrive validation script not found: $OneDriveScript"
+    }
+
+    & $OneDriveScript
+
+    $OneDriveExitCode = $LASTEXITCODE
+
+    if ($OneDriveExitCode -ne 0) {
+
+        Add-StageResult -Stage "OneDrive" -Status "Attention" `
+            -Details "Folder locations require configuration"
 
         Write-Host ""
-        Write-Host "Installing category: $($Item.Category)" -ForegroundColor Cyan
+        Write-Host "OneDrive requires manual configuration." -ForegroundColor Yellow
+        Write-Host "No files or registry settings were modified."
 
-        $Arguments = @(
-            "import"
-            "--import-file"
-            $Item.ManifestPath
-            "--no-upgrade"
-            "--accept-package-agreements"
-            "--accept-source-agreements"
-        )
-
-        & winget @Arguments
-
-        $ExitCode = $LASTEXITCODE
-
-        if ($ExitCode -eq 0) {
-            Write-Host "Category completed: $($Item.Category)" -ForegroundColor Green
-        }
-        else {
-            Write-Host "Category failed: $($Item.Category), exit code: $ExitCode" -ForegroundColor Red
-
-            $Failures += [PSCustomObject]@{
-                Category = $Item.Category
-                ExitCode = $ExitCode
-            }
-        }
+        return
     }
 
-    Write-Section "Installation Results"
+    Add-StageResult -Stage "OneDrive" -Status "Completed" `
+        -Details "Folder locations validated"
+}
 
-    if ($Failures.Count -gt 0) {
+function Show-FinalSummary {
 
-        Write-Host "Some categories failed:" -ForegroundColor Red
+    Write-Section "Bootstrap Execution Summary"
 
-        $Failures | Format-Table -AutoSize
+    $StageResults |
+        Format-Table Stage, Status, Details -AutoSize
 
-        throw "$($Failures.Count) installation categories reported errors."
+    Write-Host ""
+    Write-Host "Bootstrap version: $BootstrapVersion"
+
+    if ($Install) {
+        Write-Host "Mode: Installation requested"
     }
-
-    Write-Host "All selected categories completed successfully." -ForegroundColor Green
-
-    return $true
+    else {
+        Write-Host "Mode: Simulation"
+    }
 }
 
 function Start-BootstrapLogging {
@@ -300,18 +398,51 @@ try {
         Get-InstallationPlan -SelectedProfiles $SelectedProfiles
     )
 
+    $Proceed = $true
+
     if ($Install) {
 
-        $Installed = Invoke-PackageInstallation -Plan $Plan
+        Write-Section "Installation Confirmation"
 
-        if (-not $Installed) {
-            Write-Host "No changes were requested."
+        Write-Host "WinGet may download software and modify Windows."
+        Write-Host "Existing applications will not be upgraded."
+
+        $Confirmation = Read-Host "Type INSTALL to continue"
+
+        if ($Confirmation -cne "INSTALL") {
+            $Proceed = $false
+
+            Write-Host "Installation cancelled." -ForegroundColor Yellow
+
+            Add-StageResult -Stage "Installation" -Status "Skipped" `
+                -Details "User cancelled"
         }
     }
-    else {
-        Write-Host ""
-        Write-Host "Simulation completed. No applications were installed." -ForegroundColor Green
+
+    if ($Proceed) {
+
+        # Stage 1: Essential applications
+        foreach ($Item in $Plan) {
+            if ($Item.Category -eq "Essential") {
+                Invoke-PackageCategory -Item $Item
+            }
+        }
+
+        # Stage 2: Hardware drivers
+        Invoke-DriverStage
+
+        # Stage 3: Remaining applications
+        foreach ($Item in $Plan) {
+            if ($Item.Category -ne "Essential") {
+                Invoke-PackageCategory -Item $Item
+            }
+        }
+
+        # Stage 4: OneDrive validation
+        Invoke-OneDriveStage
     }
+
+    Show-FinalSummary
 
     Write-Host ""
     Write-Host "Windows Bootstrap v$BootstrapVersion finished."
@@ -320,6 +451,10 @@ catch {
 
     Write-Host ""
     Write-Host "Bootstrap failed: $($_.Exception.Message)" -ForegroundColor Red
+
+    if ($StageResults.Count -gt 0) {
+        Show-FinalSummary
+    }
 
     $ExitCode = 1
 }
