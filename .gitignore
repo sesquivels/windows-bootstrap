@@ -1,0 +1,29 @@
+# Windows
+Thumbs.db
+Desktop.ini
+*.lnk
+
+# PowerShell
+*.ps1xml
+*.psm1.bak
+
+# Logs
+*.log
+logs/
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+
+# Editor
+.vscode/
+.idea/
+
+# Credentials and secrets
+.env
+.env.*
+*.key
+*.pfx
+secrets/
+credentials/
