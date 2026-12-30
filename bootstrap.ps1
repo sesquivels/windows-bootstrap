@@ -2,7 +2,7 @@
 
 <#
 .SYNOPSIS
-    Windows Bootstrap v0.5.0
+    Windows Bootstrap v0.5.2
 
 .DESCRIPTION
     Modular Windows 11 workstation bootstrap.
@@ -58,7 +58,7 @@ $ErrorActionPreference = "Stop"
 # CONFIGURATION
 # ============================================================
 
-$BootstrapVersion = "0.5.0"
+$BootstrapVersion = "0.5.2"
 $ProjectRoot = $PSScriptRoot
 
 $ManifestNames = @{
@@ -68,6 +68,8 @@ $ManifestNames = @{
 }
 
 $LogRoot = Join-Path $env:LOCALAPPDATA "WindowsBootstrap\Logs"
+
+$AuthorizedRebootFingerprints = @{}
 
 $WindowsUpdateScript = Join-Path $ProjectRoot `
     "scripts\test-windows-update.ps1"
@@ -311,6 +313,10 @@ function Invoke-WindowsUpdateStage {
 # INSTALLATION PREREQUISITE GUARD
 # ============================================================
 
+# ============================================================
+# INSTALLATION PREREQUISITE GUARD
+# ============================================================
+
 function Assert-InstallationReady {
     param(
         [Parameter(Mandatory)]
@@ -335,13 +341,61 @@ function Assert-InstallationReady {
         throw "Pending reboot diagnostic not found: $PendingRebootScript"
     }
 
-    & $PendingRebootScript
+    # --------------------------------------------------------
+    # Structured diagnostic
+    # --------------------------------------------------------
+
+    $DiagnosticOutput = & $PendingRebootScript -Json
 
     $DiagnosticExitCode = $LASTEXITCODE
+
+    try {
+        $Diagnostic = $DiagnosticOutput |
+            ConvertFrom-Json -ErrorAction Stop
+    }
+    catch {
+
+        Add-StageResult `
+            -Stage "Prerequisite Check" `
+            -Status "Failed" `
+            -Details "Invalid diagnostic JSON"
+
+        throw "Pending reboot diagnostic returned invalid JSON."
+    }
+
+    if ($null -eq $Diagnostic -or
+        $null -eq $Diagnostic.ExitCode -or
+        $null -eq $Diagnostic.Status) {
+
+        Add-StageResult `
+            -Stage "Prerequisite Check" `
+            -Status "Failed" `
+            -Details "Incomplete diagnostic response"
+
+        throw "Pending reboot diagnostic returned incomplete data."
+    }
+
+    if ($Diagnostic.ExitCode -ne $DiagnosticExitCode) {
+
+        Add-StageResult `
+            -Stage "Prerequisite Check" `
+            -Status "Failed" `
+            -Details "Diagnostic exit code mismatch"
+
+        throw "Pending reboot diagnostic exit code mismatch."
+    }
+
+    # --------------------------------------------------------
+    # Decision policy
+    # --------------------------------------------------------
 
     switch ($DiagnosticExitCode) {
 
         0 {
+            if ($Diagnostic.Status -ne 'Validated') {
+                throw "Unexpected diagnostic status for exit code 0."
+            }
+
             Write-Host "[OK] No pending reboot indicators." `
                 -ForegroundColor Green
 
@@ -349,12 +403,48 @@ function Assert-InstallationReady {
         }
 
         2 {
+            if ($Diagnostic.Status -ne 'Attention') {
+                throw "Unexpected diagnostic status for exit code 2."
+            }
+
+            $Fingerprint = [string]$Diagnostic.Fingerprint
+
+            if ($Fingerprint -cnotmatch '^[A-Fa-f0-9]{64}$') {
+
+                Add-StageResult `
+                    -Stage "Prerequisite Check" `
+                    -Status "Failed" `
+                    -Details "Missing or invalid fingerprint"
+
+                throw "Attention requires a valid SHA256 fingerprint."
+            }
+
+            # ------------------------------------------------
+            # Already authorized during this execution
+            # ------------------------------------------------
+
+            if ($script:AuthorizedRebootFingerprints.ContainsKey(
+                $Fingerprint
+            )) {
+
+                Write-Host "[AUTHORIZED] Pending operations unchanged." `
+                    -ForegroundColor Green
+
+                Write-Host "Previous authorization reused."
+
+                return
+            }
+
+            # ------------------------------------------------
+            # New fingerprint requires confirmation
+            # ------------------------------------------------
+
             Write-Host ""
             Write-Host "[ATTENTION] Pending file operations detected." `
                 -ForegroundColor Yellow
 
-            Write-Host "Some file operations are scheduled for reboot."
-            Write-Host "Continuing installation may require additional review."
+            Write-Host "Operations: $($Diagnostic.PendingOperations)"
+            Write-Host "A new pending-operation state requires authorization."
             Write-Host ""
 
             $Confirmation = Read-Host "Type CONTINUE to proceed"
@@ -369,18 +459,26 @@ function Assert-InstallationReady {
                 throw "Installation stopped by user before $BeforeStage."
             }
 
-            Write-Host "[CONFIRMED] Continuing with pending file operations." `
-                -ForegroundColor Yellow
+            # Authorization exists only in memory.
+
+            $script:AuthorizedRebootFingerprints[$Fingerprint] = $true
 
             Add-StageResult `
                 -Stage "Prerequisite Check" `
                 -Status "Attention" `
-                -Details "User accepted pending file operations before $BeforeStage"
+                -Details "New pending-operation fingerprint authorized"
+
+            Write-Host "[CONFIRMED] Authorization recorded for this execution." `
+                -ForegroundColor Green
 
             return
         }
 
         3 {
+            if ($Diagnostic.Status -ne 'RebootRequired') {
+                throw "Unexpected diagnostic status for exit code 3."
+            }
+
             Add-StageResult `
                 -Stage "Prerequisite Check" `
                 -Status "RebootRequired" `
@@ -406,7 +504,6 @@ function Assert-InstallationReady {
         }
     }
 }
-
 
 # ============================================================
 # PROFILE SELECTION

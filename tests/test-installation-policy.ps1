@@ -2,15 +2,18 @@
 
 <#
 .SYNOPSIS
-    Windows Bootstrap v0.5.1 - Installation Policy Tests
+    Windows Bootstrap v0.5.2 - Installation Policy Tests
 
 .DESCRIPTION
-    Tests Assert-InstallationReady using simulated exit codes.
+    Automated tests for Assert-InstallationReady.
 
-    No application installations.
-    No registry modifications.
+    Uses simulated JSON diagnostics and user responses.
+
+    No software installation.
+    No registry modification.
     No Windows restart.
-    No execution of bootstrap.ps1 main workflow.
+
+    Compatible with PowerShell 5.1 and 7.
 #>
 
 [CmdletBinding()]
@@ -18,6 +21,10 @@ param()
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+# ============================================================
+# CONFIGURATION
+# ============================================================
 
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $BootstrapPath = Join-Path $ProjectRoot 'bootstrap.ps1'
@@ -31,16 +38,25 @@ $PendingRebootScript = Join-Path $TestRoot 'mock-reboot.ps1'
 
 $Install = $true
 $StageResults = @()
+$AuthorizedRebootFingerprints = @{}
+
 $MockAnswer = ''
 $ReadHostCalls = 0
 
 $Passed = 0
 $Failed = 0
 
+$FingerprintA = 'A' * 64
+$FingerprintB = 'B' * 64
+
+# ============================================================
+# MOCKED BOOTSTRAP HELPERS
+# ============================================================
+
 function Write-Section {
     param([string]$Title)
 
-    Write-Host ""
+    Write-Host ''
     Write-Host "=== $Title ==="
 }
 
@@ -66,30 +82,101 @@ function Read-Host {
     return $script:MockAnswer
 }
 
-function Set-MockExitCode {
-    param([int]$Code)
+# ============================================================
+# MOCK DIAGNOSTIC
+# ============================================================
+
+function Set-MockDiagnostic {
+    param(
+        [int]$Code,
+        [string]$Status,
+        [string]$Fingerprint = ''
+    )
+
+    $Indicators = @()
+    $Operations = 0
+
+    if ($Code -eq 2) {
+        $Indicators = @('PendingFileRenameOperations')
+        $Operations = 9
+    }
+
+    if ($Code -eq 3) {
+        $Indicators = @('WindowsUpdate')
+    }
+
+    $Diagnostic = [PSCustomObject]@{
+        Status            = $Status
+        ExitCode          = $Code
+        Indicators        = $Indicators
+        PendingOperations = $Operations
+        Fingerprint       = $Fingerprint
+    }
+
+    $JsonText = $Diagnostic |
+        ConvertTo-Json -Depth 5 -Compress
+
+    $EncodedJson = [Convert]::ToBase64String(
+        [System.Text.Encoding]::UTF8.GetBytes($JsonText)
+    )
+
+    $MockScript = @'
+param([switch]$Json)
+
+$Payload = [System.Text.Encoding]::UTF8.GetString(
+    [Convert]::FromBase64String('__PAYLOAD__')
+)
+
+Write-Output $Payload
+
+exit __EXITCODE__
+'@
+
+    $MockScript = $MockScript.Replace(
+        '__PAYLOAD__',
+        $EncodedJson
+    )
+
+    $MockScript = $MockScript.Replace(
+        '__EXITCODE__',
+        [string]$Code
+    )
 
     Set-Content `
         -LiteralPath $PendingRebootScript `
-        -Value "exit $Code" `
+        -Value $MockScript `
         -Encoding ASCII
 }
+
+# ============================================================
+# TEST EXECUTION
+# ============================================================
 
 function Invoke-PolicyTest {
     param(
         [string]$Name,
         [int]$DiagnosticCode,
+        [string]$DiagnosticStatus,
+        [string]$Fingerprint,
         [string]$Answer,
         [bool]$ShouldContinue,
         [string]$ExpectedStatus,
-        [int]$ExpectedPrompts
+        [int]$ExpectedPrompts,
+        [bool]$ResetAuthorization = $false
     )
 
     $script:StageResults = @()
     $script:MockAnswer = $Answer
     $script:ReadHostCalls = 0
 
-    Set-MockExitCode -Code $DiagnosticCode
+    if ($ResetAuthorization) {
+        $script:AuthorizedRebootFingerprints = @{}
+    }
+
+    Set-MockDiagnostic `
+        -Code $DiagnosticCode `
+        -Status $DiagnosticStatus `
+        -Fingerprint $Fingerprint
 
     $Continued = $false
     $CaughtError = $null
@@ -129,11 +216,15 @@ function Invoke-PolicyTest {
     Write-Host "  Prompts         : $script:ReadHostCalls"
 
     if ($CaughtError) {
-        Write-Host "  Stopped because : $CaughtError"
+        Write-Host "  Reason          : $CaughtError"
     }
 
-    Write-Host ""
+    Write-Host ''
 }
+
+# ============================================================
+# MAIN
+# ============================================================
 
 try {
 
@@ -148,7 +239,7 @@ try {
         Out-Null
 
     # --------------------------------------------------------
-    # Extract the real function without running bootstrap.ps1
+    # Extract the real function from bootstrap.ps1
     # --------------------------------------------------------
 
     $Tokens = $null
@@ -184,56 +275,124 @@ try {
 
     Write-Host ''
     Write-Host '=============================================='
-    Write-Host ' Windows Bootstrap - Policy Tests v0.5.1'
+    Write-Host ' Windows Bootstrap - Policy Tests v0.5.2'
     Write-Host '=============================================='
-    Write-Host ''
-    Write-Host 'Using real Assert-InstallationReady function.'
-    Write-Host 'Using simulated pending reboot diagnostics.'
     Write-Host ''
 
     # --------------------------------------------------------
-    # Test cases
+    # Test 1: Validated
     # --------------------------------------------------------
 
     Invoke-PolicyTest `
         -Name 'Validated allows continuation' `
         -DiagnosticCode 0 `
+        -DiagnosticStatus 'Validated' `
+        -Fingerprint '' `
         -Answer '' `
         -ShouldContinue $true `
         -ExpectedStatus 'None' `
-        -ExpectedPrompts 0
+        -ExpectedPrompts 0 `
+        -ResetAuthorization $true
+
+    # --------------------------------------------------------
+    # Test 2: New fingerprint accepted
+    # --------------------------------------------------------
 
     Invoke-PolicyTest `
-        -Name 'Attention accepted allows continuation' `
+        -Name 'New fingerprint requires authorization' `
         -DiagnosticCode 2 `
+        -DiagnosticStatus 'Attention' `
+        -Fingerprint $FingerprintA `
         -Answer 'CONTINUE' `
         -ShouldContinue $true `
         -ExpectedStatus 'Attention' `
         -ExpectedPrompts 1
 
+    # --------------------------------------------------------
+    # Test 3: Same fingerprint reused
+    # --------------------------------------------------------
+
     Invoke-PolicyTest `
-        -Name 'Attention rejected stops installation' `
+        -Name 'Authorized fingerprint skips confirmation' `
         -DiagnosticCode 2 `
+        -DiagnosticStatus 'Attention' `
+        -Fingerprint $FingerprintA `
+        -Answer '' `
+        -ShouldContinue $true `
+        -ExpectedStatus 'None' `
+        -ExpectedPrompts 0
+
+    # --------------------------------------------------------
+    # Test 4: Different fingerprint
+    # --------------------------------------------------------
+
+    Invoke-PolicyTest `
+        -Name 'Changed fingerprint requires authorization' `
+        -DiagnosticCode 2 `
+        -DiagnosticStatus 'Attention' `
+        -Fingerprint $FingerprintB `
+        -Answer 'CONTINUE' `
+        -ShouldContinue $true `
+        -ExpectedStatus 'Attention' `
+        -ExpectedPrompts 1
+
+    # --------------------------------------------------------
+    # Test 5: Attention rejected
+    # --------------------------------------------------------
+
+    Invoke-PolicyTest `
+        -Name 'Rejected Attention blocks installation' `
+        -DiagnosticCode 2 `
+        -DiagnosticStatus 'Attention' `
+        -Fingerprint $FingerprintA `
         -Answer 'NO' `
         -ShouldContinue $false `
         -ExpectedStatus 'Attention' `
-        -ExpectedPrompts 1
+        -ExpectedPrompts 1 `
+        -ResetAuthorization $true
+
+    # --------------------------------------------------------
+    # Test 6: RebootRequired
+    # --------------------------------------------------------
 
     Invoke-PolicyTest `
         -Name 'RebootRequired blocks installation' `
         -DiagnosticCode 3 `
+        -DiagnosticStatus 'RebootRequired' `
+        -Fingerprint '' `
         -Answer '' `
         -ShouldContinue $false `
         -ExpectedStatus 'RebootRequired' `
         -ExpectedPrompts 0
 
+    # --------------------------------------------------------
+    # Test 7: Failed diagnostic
+    # --------------------------------------------------------
+
     Invoke-PolicyTest `
         -Name 'Diagnostic failure blocks installation' `
         -DiagnosticCode 1 `
+        -DiagnosticStatus 'Failed' `
+        -Fingerprint '' `
         -Answer '' `
         -ShouldContinue $false `
         -ExpectedStatus 'Failed' `
         -ExpectedPrompts 0
+
+    # --------------------------------------------------------
+    # Test 8: New execution
+    # --------------------------------------------------------
+
+    Invoke-PolicyTest `
+        -Name 'New execution requires new authorization' `
+        -DiagnosticCode 2 `
+        -DiagnosticStatus 'Attention' `
+        -Fingerprint $FingerprintA `
+        -Answer 'CONTINUE' `
+        -ShouldContinue $true `
+        -ExpectedStatus 'Attention' `
+        -ExpectedPrompts 1 `
+        -ResetAuthorization $true
 
     # --------------------------------------------------------
     # Summary

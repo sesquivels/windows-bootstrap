@@ -2,19 +2,24 @@
 
 <#
 .SYNOPSIS
-    Windows Bootstrap - Pending Reboot v0.5.1
+    Windows Bootstrap - Pending Reboot v0.5.2
 
 .DESCRIPTION
-    Read-only Windows pending reboot diagnostic.
+    Read-only pending reboot diagnostic.
 
     Checks:
     - Component-Based Servicing
     - Windows Update
     - Pending file rename operations
 
+    Supports human-readable and JSON output.
+
     Compatible with:
     - Windows PowerShell 5.1
     - PowerShell 7
+
+.PARAMETER Json
+    Returns a structured JSON diagnostic.
 
 .EXITCODES
     0 - Validated
@@ -23,22 +28,31 @@
     3 - RebootRequired
 
 .NOTES
-    PendingFileRenameOperations alone produces Attention.
+    Pending file operations alone produce Attention.
 
-    This is a bootstrap policy decision, not a guarantee
-    that a restart is unnecessary.
-
-    No registry modifications or automatic restarts.
+    No registry modifications.
+    No automatic restarts.
+    No file paths included in JSON output.
 #>
 
 [CmdletBinding()]
-param()
+param(
+    [switch]$Json
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# ============================================================
+# OUTPUT HELPERS
+# ============================================================
+
 function Write-Section {
     param([string]$Title)
+
+    if ($Json) {
+        return
+    }
 
     Write-Host ''
     Write-Host '=============================================='
@@ -46,17 +60,122 @@ function Write-Section {
     Write-Host '=============================================='
 }
 
-Write-Section 'Windows Bootstrap - Pending Reboot v0.5.1'
+function Write-Diagnostic {
+    param([string]$Message)
+
+    if (-not $Json) {
+        Write-Host $Message
+    }
+}
+
+# ============================================================
+# FINGERPRINT
+# ============================================================
+
+function Get-PendingOperationsFingerprint {
+    param(
+        [string[]]$Entries
+    )
+
+    if ($null -eq $Entries -or $Entries.Count -eq 0) {
+        return $null
+    }
+
+    $Sha256 = [System.Security.Cryptography.SHA256]::Create()
+
+    try {
+        $Builder = New-Object System.Text.StringBuilder
+
+        foreach ($Entry in $Entries) {
+
+            if ($null -eq $Entry) {
+                $Entry = ''
+            }
+
+            [void]$Builder.Append($Entry.Length)
+            [void]$Builder.Append(':')
+            [void]$Builder.Append($Entry)
+        }
+
+        $Bytes = [System.Text.Encoding]::UTF8.GetBytes(
+            $Builder.ToString()
+        )
+
+        $Hash = $Sha256.ComputeHash($Bytes)
+
+        return [BitConverter]::ToString($Hash).Replace('-', '')
+    }
+    finally {
+        $Sha256.Dispose()
+    }
+}
+
+# ============================================================
+# RESULT OUTPUT
+# ============================================================
+
+function Write-DiagnosticResult {
+    param(
+        [string]$Status,
+        [int]$ExitCode,
+        [string[]]$Indicators,
+        [int]$PendingOperations,
+        [string]$Fingerprint,
+        [string]$Message
+    )
+
+    if ($Json) {
+
+        $Result = [PSCustomObject]@{
+            Status            = $Status
+            ExitCode          = $ExitCode
+            Indicators        = @($Indicators)
+            PendingOperations = $PendingOperations
+            Fingerprint       = $Fingerprint
+        }
+
+        $Result |
+            ConvertTo-Json -Depth 5 -Compress |
+            Write-Output
+
+        return
+    }
+
+    Write-Section 'Diagnostic Summary'
+
+    Write-Host $Message
+
+    if ($Indicators.Count -gt 0) {
+        Write-Host "Indicators: $($Indicators -join ', ')"
+    }
+
+    if ($PendingOperations -gt 0) {
+        Write-Host "Operations: $PendingOperations"
+    }
+
+    Write-Host "Status: $Status"
+    Write-Host "Exit code: $ExitCode"
+    Write-Host ''
+    Write-Host 'No changes were made.'
+}
+
+# ============================================================
+# MAIN DIAGNOSTIC
+# ============================================================
+
+$Indicators = @()
+$PendingOperationCount = 0
+$PendingFingerprint = $null
 
 try {
+
+    Write-Section 'Windows Bootstrap - Pending Reboot v0.5.2'
 
     if ([Environment]::OSVersion.Platform -ne
         [PlatformID]::Win32NT) {
 
         throw 'This diagnostic requires Windows.'
     }
-
-    $Indicators = @()
 
     Write-Section 'Reboot Indicators'
 
@@ -69,11 +188,11 @@ try {
     $CbsPending = Test-Path -LiteralPath $CbsPath
 
     if ($CbsPending) {
-        Write-Host '[PENDING] Component-Based Servicing'
+        Write-Diagnostic '[PENDING] Component-Based Servicing'
         $Indicators += 'CBS'
     }
     else {
-        Write-Host '[OK] Component-Based Servicing'
+        Write-Diagnostic '[OK] Component-Based Servicing'
     }
 
     # --------------------------------------------------------
@@ -85,11 +204,11 @@ try {
     $WuPending = Test-Path -LiteralPath $WuPath
 
     if ($WuPending) {
-        Write-Host '[PENDING] Windows Update'
+        Write-Diagnostic '[PENDING] Windows Update'
         $Indicators += 'WindowsUpdate'
     }
     else {
-        Write-Host '[OK] Windows Update'
+        Write-Diagnostic '[OK] Windows Update'
     }
 
     # --------------------------------------------------------
@@ -115,79 +234,95 @@ try {
     }
 
     $PendingEntryCount = $PendingRenames.Count
-    $PendingOperationCount = 0
 
     if ($PendingEntryCount -gt 0) {
 
-        # REG_MULTI_SZ contains source/destination pairs.
-        # An empty destination commonly indicates deletion.
-
         if (($PendingEntryCount % 2) -ne 0) {
-            throw "Unexpected PendingFileRenameOperations entry count: $PendingEntryCount"
+            throw "Unexpected pending rename entry count: $PendingEntryCount"
         }
 
         $PendingOperationCount = [int]($PendingEntryCount / 2)
 
-        Write-Host '[ATTENTION] Pending file operations'
-        Write-Host "Registry entries: $PendingEntryCount"
-        Write-Host "Operations: $PendingOperationCount"
+        $PendingFingerprint = Get-PendingOperationsFingerprint `
+            -Entries $PendingRenames
+
+        Write-Diagnostic '[ATTENTION] Pending file operations'
+        Write-Diagnostic "Registry entries: $PendingEntryCount"
+        Write-Diagnostic "Operations: $PendingOperationCount"
 
         $Indicators += 'PendingFileRenameOperations'
     }
     else {
-        Write-Host '[OK] Pending file operations'
+        Write-Diagnostic '[OK] Pending file operations'
     }
 
     # --------------------------------------------------------
-    # Diagnostic summary
+    # Status evaluation
     # --------------------------------------------------------
-
-    Write-Section 'Diagnostic Summary'
 
     $RebootRequired = $CbsPending -or $WuPending
     $FileOperationsPending = $PendingOperationCount -gt 0
 
     if ($RebootRequired) {
 
-        Write-Host 'Reboot indicators detected.'
-        Write-Host "Indicators: $($Indicators -join ', ')"
-        Write-Host 'Status: RebootRequired'
-        Write-Host 'Exit code: 3'
-        Write-Host ''
-        Write-Host 'Restart Windows manually before continuing.'
-        Write-Host 'No changes were made.'
+        Write-DiagnosticResult `
+            -Status 'RebootRequired' `
+            -ExitCode 3 `
+            -Indicators $Indicators `
+            -PendingOperations $PendingOperationCount `
+            -Fingerprint $PendingFingerprint `
+            -Message 'Reboot indicators detected.'
 
         exit 3
     }
 
     if ($FileOperationsPending) {
 
-        Write-Host 'Pending file operations detected.'
-        Write-Host "Operations: $PendingOperationCount"
-        Write-Host 'Status: Attention'
-        Write-Host 'Exit code: 2'
-        Write-Host ''
-        Write-Host 'Review pending operations if necessary.'
-        Write-Host 'No changes were made.'
+        Write-DiagnosticResult `
+            -Status 'Attention' `
+            -ExitCode 2 `
+            -Indicators $Indicators `
+            -PendingOperations $PendingOperationCount `
+            -Fingerprint $PendingFingerprint `
+            -Message 'Pending file operations detected.'
 
         exit 2
     }
 
-    Write-Host 'No pending reboot indicators detected.'
-    Write-Host 'Status: Validated'
-    Write-Host 'Exit code: 0'
-    Write-Host ''
-    Write-Host 'No changes were made.'
+    Write-DiagnosticResult `
+        -Status 'Validated' `
+        -ExitCode 0 `
+        -Indicators $Indicators `
+        -PendingOperations 0 `
+        -Fingerprint $null `
+        -Message 'No pending reboot indicators detected.'
 
     exit 0
 }
 catch {
 
-    Write-Section 'Diagnostic Error'
+    if ($Json) {
 
-    Write-Host "[ERROR] $($_.Exception.Message)"
-    Write-Host 'Status: Failed'
-    Write-Host 'Exit code: 1'
+        $Result = [PSCustomObject]@{
+            Status            = 'Failed'
+            ExitCode          = 1
+            Indicators        = @()
+            PendingOperations = 0
+            Fingerprint       = $null
+        }
+
+        $Result |
+            ConvertTo-Json -Depth 5 -Compress |
+            Write-Output
+    }
+    else {
+
+        Write-Section 'Diagnostic Error'
+
+        Write-Host "[ERROR] $($_.Exception.Message)"
+        Write-Host 'Status: Failed'
+        Write-Host 'Exit code: 1'
+    }
 
     exit 1
 }
