@@ -2,19 +2,21 @@
 
 <#
 .SYNOPSIS
-    Windows Bootstrap v0.4.0
+    Windows Bootstrap v0.5.0
 
 .DESCRIPTION
     Modular Windows 11 workstation bootstrap.
 
     Features:
-    - Environment and WinGet validation
+    - Windows and WinGet validation
+    - Windows Update diagnostics
     - Package manifest selection
     - Simulation by default
     - Optional WinGet installation
     - Hardware driver profiles
     - Assisted driver configuration
     - OneDrive validation and preparation
+    - Google Drive read-only validation
     - PS-ColorScripts setup
     - PowerShell 7 profile restoration
     - Execution logs
@@ -27,8 +29,11 @@
 .NOTES
     Installation requires -Install and confirmation.
 
+    Windows Update is diagnostic only.
     BIOS and firmware are not automatically updated.
     OneDrive files are not automatically moved.
+    Google Drive configuration is read-only.
+
     Existing PowerShell profiles require confirmation
     and verified backups before replacement.
 #>
@@ -53,23 +58,28 @@ $ErrorActionPreference = "Stop"
 # CONFIGURATION
 # ============================================================
 
-$BootstrapVersion = "0.4.0"
+$BootstrapVersion = "0.5.0"
 $ProjectRoot = $PSScriptRoot
 
 $ManifestNames = @{
-    Essential   = "essential.json"
+    Essential = "essential.json"
     Development = "development.json"
-    Optional    = "optional.json"
+    Optional = "optional.json"
 }
 
-$LogRoot = Join-Path $env:LOCALAPPDATA `
-    "WindowsBootstrap\Logs"
+$LogRoot = Join-Path $env:LOCALAPPDATA "WindowsBootstrap\Logs"
+
+$WindowsUpdateScript = Join-Path $ProjectRoot `
+    "scripts\test-windows-update.ps1"
 
 $DriverScript = Join-Path $ProjectRoot `
     "scripts\setup-drivers.ps1"
 
 $OneDriveScript = Join-Path $ProjectRoot `
     "scripts\setup-onedrive.ps1"
+
+$GoogleDriveScript = Join-Path $ProjectRoot `
+    "scripts\setup-googledrive.ps1"
 
 $ColorScriptsScript = Join-Path $ProjectRoot `
     "scripts\setup-colorscripts.ps1"
@@ -78,7 +88,10 @@ $PowerShellScript = Join-Path $ProjectRoot `
     "scripts\setup-powershell.ps1"
 
 $StageResults = @()
+
 $OneDriveReady = $false
+$GoogleDriveReady = $false
+$WindowsUpdateReady = $false
 
 # ============================================================
 # OUTPUT HELPERS
@@ -105,8 +118,8 @@ function Add-StageResult {
     )
 
     $script:StageResults += [PSCustomObject]@{
-        Stage   = $Stage
-        Status  = $Status
+        Stage = $Stage
+        Status = $Status
         Details = $Details
     }
 }
@@ -120,15 +133,12 @@ function Test-Environment {
     Write-Section "Environment"
 
     Write-Host "Bootstrap version : $BootstrapVersion"
-    Write-Host "PowerShell        : $($PSVersionTable.PSVersion)"
-    Write-Host "Edition           : $($PSVersionTable.PSEdition)"
-    Write-Host "Operating system  : $([Environment]::OSVersion.VersionString)"
+    Write-Host "PowerShell : $($PSVersionTable.PSVersion)"
+    Write-Host "Edition : $($PSVersionTable.PSEdition)"
+    Write-Host "Operating system : $([Environment]::OSVersion.VersionString)"
     Write-Host "Project directory : $ProjectRoot"
 
-    if (
-        [Environment]::OSVersion.Platform -ne
-        [PlatformID]::Win32NT
-    ) {
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
         throw "Windows Bootstrap requires Windows."
     }
 
@@ -151,6 +161,75 @@ function Test-Environment {
         -Stage "Environment" `
         -Status "Completed" `
         -Details "Windows and WinGet detected"
+}
+
+# ============================================================
+# WINDOWS UPDATE VALIDATION
+# ============================================================
+
+function Invoke-WindowsUpdateStage {
+
+    Write-Section "Windows Update Validation"
+
+    if (-not (Test-Path -LiteralPath $WindowsUpdateScript -PathType Leaf)) {
+        throw "Windows Update diagnostic not found: $WindowsUpdateScript"
+    }
+
+    Write-Host "Running read-only Windows Update diagnostic."
+
+    & $WindowsUpdateScript
+
+    $UpdateExitCode = $LASTEXITCODE
+
+    switch ($UpdateExitCode) {
+
+        0 {
+            $script:WindowsUpdateReady = $true
+
+            Add-StageResult `
+                -Stage "Windows Update" `
+                -Status "Validated" `
+                -Details "No pending updates detected"
+
+            Write-Host "[OK] Windows Update validation completed." `
+                -ForegroundColor Green
+        }
+
+        2 {
+            $script:WindowsUpdateReady = $false
+
+            Add-StageResult `
+                -Stage "Windows Update" `
+                -Status "Attention" `
+                -Details "Software updates available"
+
+            Write-Host "[ATTENTION] Windows updates are available." `
+                -ForegroundColor Yellow
+        }
+
+        3 {
+            $script:WindowsUpdateReady = $false
+
+            Add-StageResult `
+                -Stage "Windows Update" `
+                -Status "RebootRequired" `
+                -Details "Pending reboot detected"
+
+            Write-Host "[REBOOT REQUIRED] Restart Windows before installation." `
+                -ForegroundColor Yellow
+        }
+
+        default {
+            $script:WindowsUpdateReady = $false
+
+            Add-StageResult `
+                -Stage "Windows Update" `
+                -Status "Failed" `
+                -Details "Diagnostic exit code: $UpdateExitCode"
+
+            throw "Windows Update diagnostic failed with exit code $UpdateExitCode"
+        }
+    }
 }
 
 # ============================================================
@@ -191,11 +270,7 @@ function Get-SelectedProfiles {
 function Get-ManifestPackages {
     param([string]$ManifestPath)
 
-    if (
-        -not (
-            Test-Path -LiteralPath $ManifestPath -PathType Leaf
-        )
-    ) {
+    if (-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) {
         throw "Manifest not found: $ManifestPath"
     }
 
@@ -217,11 +292,9 @@ function Get-ManifestPackages {
 
             foreach ($Package in $Source.Packages) {
 
-                if (
-                    [string]::IsNullOrWhiteSpace(
-                        $Package.PackageIdentifier
-                    )
-                ) {
+                if ([string]::IsNullOrWhiteSpace(
+                    $Package.PackageIdentifier
+                )) {
                     throw "PackageIdentifier missing in $ManifestPath"
                 }
 
@@ -261,13 +334,13 @@ function Get-InstallationPlan {
         Write-Host "Packages: $($Packages.Count)"
 
         foreach ($Package in $Packages) {
-            Write-Host "  [PLAN] $Package"
+            Write-Host " [PLAN] $Package"
         }
 
         $Plan += [PSCustomObject]@{
-            Category     = $Selected
+            Category = $Selected
             ManifestPath = $ManifestPath
-            Packages     = $Packages
+            Packages = $Packages
         }
 
         $AllPackages += $Packages
@@ -284,15 +357,15 @@ function Get-InstallationPlan {
     Write-Section "Summary"
 
     Write-Host "Selected profile : $Profile"
-    Write-Host "Total packages   : $($AllPackages.Count)"
-    Write-Host "Unique packages  : $($UniquePackages.Count)"
+    Write-Host "Total packages : $($AllPackages.Count)"
+    Write-Host "Unique packages : $($UniquePackages.Count)"
 
     if ($Install) {
-        Write-Host "Execution mode   : INSTALLATION REQUESTED" `
+        Write-Host "Execution mode : INSTALLATION REQUESTED" `
             -ForegroundColor Yellow
     }
     else {
-        Write-Host "Execution mode   : Simulation only" `
+        Write-Host "Execution mode : Simulation only" `
             -ForegroundColor Green
     }
 
@@ -363,11 +436,7 @@ function Invoke-DriverStage {
 
     Write-Section "Driver Configuration"
 
-    if (
-        -not (
-            Test-Path -LiteralPath $DriverScript -PathType Leaf
-        )
-    ) {
+    if (-not (Test-Path -LiteralPath $DriverScript -PathType Leaf)) {
         throw "Driver setup script not found: $DriverScript"
     }
 
@@ -442,11 +511,7 @@ function Invoke-OneDriveStage {
 
     Write-Section "OneDrive Configuration"
 
-    if (
-        -not (
-            Test-Path -LiteralPath $OneDriveScript -PathType Leaf
-        )
-    ) {
+    if (-not (Test-Path -LiteralPath $OneDriveScript -PathType Leaf)) {
         throw "OneDrive setup script not found: $OneDriveScript"
     }
 
@@ -514,6 +579,80 @@ function Invoke-OneDriveStage {
 }
 
 # ============================================================
+# GOOGLE DRIVE CONFIGURATION
+# ============================================================
+
+function Invoke-GoogleDriveStage {
+
+    Write-Section "Google Drive Configuration"
+
+    if (-not (Test-Path -LiteralPath $GoogleDriveScript -PathType Leaf)) {
+
+        Add-StageResult `
+            -Stage "Google Drive" `
+            -Status "Failed" `
+            -Details "Diagnostic script not found"
+
+        throw "Google Drive diagnostic not found: $GoogleDriveScript"
+    }
+
+    Write-Host "Running read-only Google Drive validation."
+
+    if (-not $Install) {
+        Write-Host "Simulation mode: no configuration changes."
+    }
+    else {
+        Write-Host "Installation mode: Google Drive validation only."
+        Write-Host "Mount point configuration remains manual."
+    }
+
+    & $GoogleDriveScript
+
+    $GoogleDriveExitCode = $LASTEXITCODE
+
+    switch ($GoogleDriveExitCode) {
+
+        0 {
+            $script:GoogleDriveReady = $true
+
+            Add-StageResult `
+                -Stage "Google Drive" `
+                -Status "Validated" `
+                -Details "Mount point matches expected configuration"
+
+            Write-Host "[OK] Google Drive validation completed." `
+                -ForegroundColor Green
+        }
+
+        2 {
+            $script:GoogleDriveReady = $false
+
+            Add-StageResult `
+                -Stage "Google Drive" `
+                -Status "Attention" `
+                -Details "Manual Google Drive configuration required"
+
+            Write-Host "[ATTENTION] Google Drive requires configuration." `
+                -ForegroundColor Yellow
+
+            Write-Host "Expected mount point: C:\mnt\gdrive"
+            Write-Host "Configure the location using Google Drive settings."
+        }
+
+        default {
+            $script:GoogleDriveReady = $false
+
+            Add-StageResult `
+                -Stage "Google Drive" `
+                -Status "Failed" `
+                -Details "Diagnostic exit code: $GoogleDriveExitCode"
+
+            throw "Google Drive diagnostic failed with exit code $GoogleDriveExitCode"
+        }
+    }
+}
+
+# ============================================================
 # PS-COLORSCRIPTS
 # ============================================================
 
@@ -521,11 +660,7 @@ function Invoke-ColorScriptsStage {
 
     Write-Section "PS-ColorScripts Configuration"
 
-    if (
-        -not (
-            Test-Path -LiteralPath $ColorScriptsScript -PathType Leaf
-        )
-    ) {
+    if (-not (Test-Path -LiteralPath $ColorScriptsScript -PathType Leaf)) {
         throw "PS-ColorScripts setup script not found: $ColorScriptsScript"
     }
 
@@ -589,11 +724,7 @@ function Invoke-PowerShellStage {
 
     Write-Section "PowerShell Profile Configuration"
 
-    if (
-        -not (
-            Test-Path -LiteralPath $PowerShellScript -PathType Leaf
-        )
-    ) {
+    if (-not (Test-Path -LiteralPath $PowerShellScript -PathType Leaf)) {
         throw "PowerShell setup script not found: $PowerShellScript"
     }
 
@@ -613,11 +744,9 @@ function Invoke-PowerShellStage {
     }
 
     if (-not $Install) {
-
         & $PowerShellScript
     }
     else {
-
         & $PowerShellScript -Install
     }
 
@@ -714,10 +843,16 @@ try {
     Write-Host "Log file: $LogFile"
 
     # --------------------------------------------------------
-    # Environment
+    # Stage 1: Environment validation
     # --------------------------------------------------------
 
     Test-Environment
+
+    # --------------------------------------------------------
+    # Stage 2: Windows Update validation
+    # --------------------------------------------------------
+
+    Invoke-WindowsUpdateStage
 
     # --------------------------------------------------------
     # Installation plan
@@ -739,24 +874,44 @@ try {
 
     if ($Install) {
 
-        Write-Section "Installation Confirmation"
+        if (-not $script:WindowsUpdateReady) {
 
-        Write-Host "WinGet may download software and modify Windows."
-        Write-Host "Existing applications will not be upgraded."
+            Write-Section "Installation Blocked"
 
-        $Confirmation = Read-Host "Type INSTALL to continue"
-
-        if ($Confirmation -cne "INSTALL") {
-
-            $Proceed = $false
-
-            Write-Host "Installation cancelled." `
+            Write-Host "Windows Update requires attention." `
                 -ForegroundColor Yellow
+
+            Write-Host "Resolve pending updates or reboot requirements."
+            Write-Host "No application installations will be started."
 
             Add-StageResult `
                 -Stage "Installation" `
                 -Status "Skipped" `
-                -Details "User cancelled"
+                -Details "Windows Update prerequisite not satisfied"
+
+            $Proceed = $false
+        }
+        else {
+
+            Write-Section "Installation Confirmation"
+
+            Write-Host "WinGet may download software and modify Windows."
+            Write-Host "Existing applications will not be upgraded."
+
+            $Confirmation = Read-Host "Type INSTALL to continue"
+
+            if ($Confirmation -cne "INSTALL") {
+
+                $Proceed = $false
+
+                Write-Host "Installation cancelled." `
+                    -ForegroundColor Yellow
+
+                Add-StageResult `
+                    -Stage "Installation" `
+                    -Status "Skipped" `
+                    -Details "User cancelled"
+            }
         }
     }
 
@@ -766,7 +921,7 @@ try {
 
     if ($Proceed) {
 
-        # Stage 1: Essential applications
+        # Stage 3: Essential applications
 
         foreach ($Item in $Plan) {
 
@@ -775,11 +930,11 @@ try {
             }
         }
 
-        # Stage 2: Hardware drivers
+        # Stage 4: Hardware drivers
 
         Invoke-DriverStage
 
-        # Stage 3: Remaining applications
+        # Stage 5: Remaining applications
 
         foreach ($Item in $Plan) {
 
@@ -788,21 +943,25 @@ try {
             }
         }
 
-        # Stage 4: OneDrive
+        # Stage 6: OneDrive
 
         Invoke-OneDriveStage
 
-        # Stage 5: PS-ColorScripts
+        # Stage 7: Google Drive
+
+        Invoke-GoogleDriveStage
+
+        # Stage 8: PS-ColorScripts
 
         Invoke-ColorScriptsStage
 
-        # Stage 6: PowerShell 7 profile
+        # Stage 9: PowerShell 7 profile
 
         Invoke-PowerShellStage
     }
 
     # --------------------------------------------------------
-    # Summary
+    # Final summary
     # --------------------------------------------------------
 
     Show-FinalSummary
