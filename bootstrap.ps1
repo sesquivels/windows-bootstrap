@@ -89,6 +89,24 @@ $PowerShellScript = Join-Path $ProjectRoot `
 
 $StageResults = @()
 
+$ValidStageStatuses = @(
+    'Pending',
+    'Running',
+    'Completed',
+    'Validated',
+    'Simulated',
+    'Assisted',
+    'Attention',
+    'Skipped',
+    'Failed',
+    'RebootRequired'
+)
+
+$BlockingStatuses = @(
+    'Failed',
+    'RebootRequired'
+)
+
 $OneDriveReady = $false
 $GoogleDriveReady = $false
 $WindowsUpdateReady = $false
@@ -96,6 +114,59 @@ $WindowsUpdateReady = $false
 # ============================================================
 # OUTPUT HELPERS
 # ============================================================
+
+function Add-StageResult {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Stage,
+
+        [Parameter(Mandatory)]
+        [string]$Status,
+
+        [string]$Details = ''
+    )
+
+    if ($Status -cnotin $ValidStageStatuses) {
+        throw "Invalid stage status '$Status' for '$Stage'."
+    }
+
+    $script:StageResults += [PSCustomObject]@{
+        Stage   = $Stage
+        Status  = $Status
+        Details = $Details
+    }
+}
+
+function Test-StagePolicy {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Stage,
+
+        [Parameter(Mandatory)]
+        [string[]]$AllowedStatuses
+    )
+
+    $Result = @(
+        $script:StageResults |
+            Where-Object { $_.Stage -eq $Stage }
+    ) | Select-Object -Last 1
+
+    if ($null -eq $Result) {
+        Write-Host "[BLOCKED] Stage '$Stage' has no result." `
+            -ForegroundColor Yellow
+
+        return $false
+    }
+
+    if ($Result.Status -notin $AllowedStatuses) {
+        Write-Host "[BLOCKED] Stage '$Stage': $($Result.Status)" `
+            -ForegroundColor Yellow
+
+        return $false
+    }
+
+    return $true
+}
 
 function Write-Section {
     param([string]$Title)
@@ -231,6 +302,111 @@ function Invoke-WindowsUpdateStage {
         }
     }
 }
+
+# ============================================================
+# INSTALLATION REBOOT GUARD
+# ============================================================
+
+# ============================================================
+# INSTALLATION PREREQUISITE GUARD
+# ============================================================
+
+function Assert-InstallationReady {
+    param(
+        [Parameter(Mandatory)]
+        [string]$BeforeStage
+    )
+
+    if (-not $Install) {
+        return
+    }
+
+    Write-Section "Installation Prerequisite Check"
+
+    Write-Host "Checking pending reboot before: $BeforeStage"
+
+    if (-not (Test-Path -LiteralPath $PendingRebootScript -PathType Leaf)) {
+
+        Add-StageResult `
+            -Stage "Prerequisite Check" `
+            -Status "Failed" `
+            -Details "Pending reboot diagnostic missing"
+
+        throw "Pending reboot diagnostic not found: $PendingRebootScript"
+    }
+
+    & $PendingRebootScript
+
+    $DiagnosticExitCode = $LASTEXITCODE
+
+    switch ($DiagnosticExitCode) {
+
+        0 {
+            Write-Host "[OK] No pending reboot indicators." `
+                -ForegroundColor Green
+
+            return
+        }
+
+        2 {
+            Write-Host ""
+            Write-Host "[ATTENTION] Pending file operations detected." `
+                -ForegroundColor Yellow
+
+            Write-Host "Some file operations are scheduled for reboot."
+            Write-Host "Continuing installation may require additional review."
+            Write-Host ""
+
+            $Confirmation = Read-Host "Type CONTINUE to proceed"
+
+            if ($Confirmation -cne "CONTINUE") {
+
+                Add-StageResult `
+                    -Stage "Prerequisite Check" `
+                    -Status "Attention" `
+                    -Details "User declined continuation before $BeforeStage"
+
+                throw "Installation stopped by user before $BeforeStage."
+            }
+
+            Write-Host "[CONFIRMED] Continuing with pending file operations." `
+                -ForegroundColor Yellow
+
+            Add-StageResult `
+                -Stage "Prerequisite Check" `
+                -Status "Attention" `
+                -Details "User accepted pending file operations before $BeforeStage"
+
+            return
+        }
+
+        3 {
+            Add-StageResult `
+                -Stage "Prerequisite Check" `
+                -Status "RebootRequired" `
+                -Details "Restart required before $BeforeStage"
+
+            Write-Host ""
+            Write-Host "[REBOOT REQUIRED]" `
+                -ForegroundColor Yellow
+
+            Write-Host "Restart Windows manually."
+            Write-Host "Run Windows Bootstrap again after restarting."
+
+            throw "Installation stopped: Windows restart required."
+        }
+
+        default {
+            Add-StageResult `
+                -Stage "Prerequisite Check" `
+                -Status "Failed" `
+                -Details "Diagnostic exit code: $DiagnosticExitCode"
+
+            throw "Pending reboot diagnostic failed: $DiagnosticExitCode"
+        }
+    }
+}
+
 
 # ============================================================
 # PROFILE SELECTION
@@ -383,6 +559,10 @@ function Invoke-PackageCategory {
     Write-Host "Processing category: $($Item.Category)" `
         -ForegroundColor Cyan
 
+    # --------------------------------------------------------
+    # Simulation mode
+    # --------------------------------------------------------
+
     if (-not $Install) {
 
         Write-Host "[SIMULATION] No packages installed." `
@@ -395,6 +575,16 @@ function Invoke-PackageCategory {
 
         return
     }
+
+    # --------------------------------------------------------
+    # Pre-installation prerequisite validation
+    # --------------------------------------------------------
+
+    Assert-InstallationReady -BeforeStage $Item.Category
+
+    # --------------------------------------------------------
+    # WinGet installation
+    # --------------------------------------------------------
 
     $Arguments = @(
         "import"
@@ -418,6 +608,17 @@ function Invoke-PackageCategory {
 
         throw "WinGet failed for category $($Item.Category): $WingetExitCode"
     }
+
+    # --------------------------------------------------------
+    # Post-installation prerequisite validation
+    # --------------------------------------------------------
+
+    Assert-InstallationReady `
+        -BeforeStage "next stage after $($Item.Category)"
+
+    # --------------------------------------------------------
+    # Installation completed
+    # --------------------------------------------------------
 
     Write-Host "Category completed: $($Item.Category)" `
         -ForegroundColor Green
@@ -874,7 +1075,9 @@ try {
 
     if ($Install) {
 
-        if (-not $script:WindowsUpdateReady) {
+        if (-not (Test-StagePolicy `
+            -Stage 'Windows Update' `
+            -AllowedStatuses @('Validated'))) {
 
             Write-Section "Installation Blocked"
 
