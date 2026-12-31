@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "1.0",
+  "machineId": "thinkpad-t490",
+  "displayName": "Lenovo ThinkPad T490",
+  "hardwareMatch": {
+    "manufacturer": "LENOVO",
+    "model": "ThinkPad T490"
+  },
+  "packageGroups": [
+    "essential",
+    "development",
+    "optional"
+  ],
+  "extraPackages": [],
+  "excludedPackages": [],
+  "configurationSets": [
+    "powershell-profile",
+    "windows-terminal",
+    "nerd-fonts",
+    "ps-colorscripts",
+    "development-settings"
+  ],
+  "manualSteps": [
+    "Configure OneDrive DOM and select the actual synchronized backup location.",
+    "Complete Lenovo driver and firmware checks using the existing assisted process.",
+    "Complete licensed applications and account sign-ins manually when required."
+  ]
+}
