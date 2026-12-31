@@ -1,44 +1,42 @@
 # Windows Bootstrap - Formato de respaldo
 
-**Estado:** Diseño pendiente de aprobación. Compatible conceptualmente con el respaldo de desarrollo existente, pero aún no implementado.
+**Estado:** Diseño aprobado conceptualmente; formato universal todavía no implementado.
 
-## 1. Estructura de snapshot
+## Almacenamiento
 
-Cada snapshot tiene un directorio único bajo un equipo y fecha/ID:
+Raíz habitual de nuevos respaldos: `C:\mnt\oneDrive\DOM\Backups\WindowsBootstrap`.
 
-- `manifest.json`: metadatos, paquetes, hashes, exclusiones.
-- `files/`: configuraciones incluidas, con rutas relativas seguras.
-- `logs/`: opcional, sin secretos.
+Organización lógica: `machines/{machineId}/{backupId}/`, con `manifest.json`, directorio `files/` y `logs/` opcional sin secretos. El catálogo local se guarda separado de los snapshots. Los respaldos históricos en `C:\mnt\oneDrive\DOM\Backups\PowerShellProfile` permanecen intactos.
 
-La exportación ZIP contiene exactamente ese snapshot. Se puede recuperar sin GitHub ni OneDrive.
+La ruta `C:\mnt` es una preferencia del equipo actual, **no** una precondición para recuperar Windows: el usuario puede elegir una ruta OneDrive distinta tras el formateo.
 
-## 2. Inmutabilidad
+## Inmutabilidad y exportación
 
-Un snapshot terminado no se sobrescribe. Un nuevo respaldo crea otro ID. El ZIP y el directorio deben representar el mismo contenido lógico.
+- Cada snapshot tiene ID único; nunca sobrescribir uno completado.
+- `manifest.json` contiene equipo, fecha UTC, versión, selección efectiva de paquetes, archivos, hashes y exclusiones.
+- `files/` utiliza rutas relativas normalizadas y destinos lógicos permitidos.
+- Exportar ZIP con el mismo contenido lógico del snapshot; debe poder abrirse sin GitHub ni OneDrive.
+- No ejecutar scripts incorporados en un ZIP no confiable.
 
-## 3. Integridad
+## Integridad
 
-Cada archivo tiene `relativePath`, `sizeBytes` y `sha256`. Antes de restaurar, verificar todos los archivos y rechazar rutas absolutas, `..`, entradas duplicadas y destinos no permitidos.
+Antes de restaurar, verificar esquema, tamaños y SHA-256 de todos los archivos; rechazar rutas absolutas, `..`, entradas duplicadas, enlaces peligrosos y destinos no permitidos. Verificar integridad no equivale por sí solo a demostrar procedencia/autenticidad.
 
-## 4. Aplicaciones
+## Aplicaciones y exclusiones
 
-Guardar dentro de `manifest.json` la selección efectiva de paquetes y fuentes en el momento del respaldo. Los manifiestos generales de `packages/` pueden evolucionar sin alterar snapshots antiguos. No prometer reproducibilidad exacta de instaladores que ya no estén disponibles.
+Congelar en el manifiesto los paquetes y fuentes elegidos al respaldar. No garantizar disponibilidad futura de versiones retiradas. Excluir por defecto claves privadas, tokens, contraseñas y archivos personales fuera del alcance. Trilium requiere reconexión a Kubernetes; VMware Workstation y MobaXterm Professional conservan pasos manuales.
 
-## 5. Datos excluidos
+## Catálogos
 
-- Archivos personales: respaldados por el usuario, fuera de alcance.
-- Claves privadas, contraseñas y tokens: no incluir por defecto.
-- Trilium: instalar cliente y reconectar al servidor Kubernetes.
-- VMware Workstation y MobaXterm Professional: instalación manual.
+- **Local privado:** referencia de snapshots creados y su estado de integridad y sincronización.
+- **Remoto GitHub público:** versión cifrada del catálogo lógico, sin metadatos identificables visibles. La aplicación lo consulta antes de configurar OneDrive y solicita la clave custodiada en Dashlane.
+- Publicar solo tras verificar el respaldo y con autorización segura; un fallo de publicación deja el snapshot válido y el catálogo remoto pendiente.
+- Una entrada en GitHub no garantiza que el contenido exista en la nube.
 
-## 6. Almacenamiento
+## ZIP y cifrado
 
-La ruta acordada para el respaldo existente es `C:\mnt\oneDrive\DOM\Backups\PowerShellProfile`; no moverla sin aprobación. El destino definitivo de snapshots generales está pendiente de decisión.
+El cifrado del catálogo **no** protege automáticamente el ZIP. La política de cifrado de snapshots privados se definirá por separado; no se debe afirmar que estén cifrados por Windows Bootstrap hasta implementarlo y validarlo.
 
-## 7. Catálogo
+## Sincronización y recuperación
 
-Un índice opcional puede anunciar `machineId`, `backupId`, fecha y estado. No debe ser requisito para abrir un ZIP local. Publicar metadatos en GitHub requiere autorización y un mecanismo de autenticación definido.
-
-## 8. Sincronización
-
-Copiar archivos a una carpeta OneDrive no demuestra que estén en la nube. La app debe distinguir verificación local de confirmación de sincronización; nunca informar `SyncedConfirmed` sin evidencia.
+Distinguir `Verified` local de `SyncedConfirmed` con evidencia. Recuperación alternativa: abrir ZIP manualmente si no hay GitHub, Dashlane o OneDrive disponible. Ver `security-and-key-recovery.md`.

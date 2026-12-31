@@ -1,77 +1,81 @@
 # Windows Bootstrap - Diccionario de datos
 
-**Estado:** Diseño preliminar; los esquemas JSON se crearán tras aprobación.
+**Estado:** Contrato de diseño para generar los esquemas JSON; implementación pendiente.
 
-## 1. Entidades
+## Entidades
 
-| Entidad | Identificador | Descripción |
+| Entidad | Clave | Responsabilidad |
 |---|---|---|
-| MachineProfile | `machineId` | Política de instalación y restauración para un equipo |
-| BackupSnapshot | `backupId` | Captura inmutable de un equipo en una fecha |
-| BackupFile | `relativePath` | Archivo dentro del snapshot y su integridad |
-| PackageSelection | `packageId` | Paquete y fuente para instalación |
-| BackupCatalogEntry | `backupId` | Metadatos no sensibles para descubrir una captura |
-| RecoveryRun | `runId` | Estado mutable de una operación de recuperación |
+| `MachineProfile` | `machineId` | Política de aplicaciones y configuraciones por equipo |
+| `BackupSnapshot` | `backupId` | Captura inmutable |
+| `BackupFile` | `relativePath` | Archivo y su integridad |
+| `PackageSelection` | `packageId` | Selección congelada de aplicaciones |
+| `BackupCatalog` | `catalogVersion` | Índice lógico privado de respaldos |
+| `BackupCatalogEntry` | `backupId` | Entrada para descubrir un respaldo |
+| `EncryptedCatalogEnvelope` | `envelopeVersion` | Contenedor público cifrado en GitHub |
+| `RecoveryRun` | `runId` | Estado mutable de recuperación |
 
-## 2. MachineProfile
+## MachineProfile
 
-| Campo | Tipo | Obligatorio | Regla |
-|---|---|---|---|
-| `schemaVersion` | string | Sí | Versión del contrato |
-| `machineId` | string | Sí | Identificador estable, p. ej. `thinkpad-t490` |
-| `displayName` | string | Sí | Nombre legible |
-| `hardwareMatch` | object | No | Fabricante/modelo usados solo como sugerencia |
-| `packageGroups` | string[] | Sí | Manifiestos compartidos aplicables |
-| `extraPackages` | array | No | Paquetes exclusivos del equipo |
-| `excludedPackages` | string[] | No | Exclusiones explícitas |
-| `configurationSets` | string[] | Sí | Conjuntos que respaldar/restaurar |
-| `manualSteps` | string[] | No | Acciones asistidas |
+- `schemaVersion`: string obligatorio, versión del contrato.
+- `machineId`: string obligatorio, identificador estable (`thinkpad-t490`, `thinkcentre`, `steampc`).
+- `displayName`: string obligatorio, nombre visible localmente.
+- `hardwareMatch`: objeto opcional, sugerencia de identificación, nunca autoridad única.
+- `packageGroups`: array de strings obligatorio, grupos existentes de `packages/`.
+- `extraPackages`: array opcional, aplicaciones específicas.
+- `excludedPackages`: array de strings opcional.
+- `configurationSets`: array de strings obligatorio.
+- `manualSteps`: array de strings opcional.
 
-## 3. BackupSnapshot
+## BackupSnapshot (`manifest.json`)
 
-| Campo | Tipo | Obligatorio | Regla |
-|---|---|---|---|
-| `schemaVersion` | string | Sí | Contrato de lectura |
-| `backupId` | string | Sí | Único e inmutable |
-| `machineId` | string | Sí | Debe referir al perfil origen |
-| `createdAtUtc` | string | Sí | Fecha ISO 8601 UTC |
-| `toolVersion` | string | Sí | Versión de la app |
-| `sourceOS` | object | Sí | Información no sensible de Windows |
-| `packages` | array | Sí | Selección congelada de instalación |
-| `files` | BackupFile[] | Sí | Rutas relativas, tamaños y hashes |
-| `manualSteps` | string[] | No | Pasos no automatizados |
-| `exclusions` | string[] | No | Datos deliberadamente no incluidos |
+- `schemaVersion`: string obligatorio.
+- `backupId`: string obligatorio, único e inmutable.
+- `machineId`: string obligatorio.
+- `createdAtUtc`: string obligatorio, fecha UTC ISO 8601.
+- `toolVersion`: string obligatorio.
+- `sourceOS`: objeto obligatorio, metadatos mínimos de Windows.
+- `packages`: array obligatorio, selección congelada.
+- `files`: array obligatorio de `BackupFile`.
+- `manualSteps`: array opcional.
+- `exclusions`: array opcional.
 
-## 4. BackupFile
+## BackupFile
 
-| Campo | Tipo | Obligatorio | Regla |
-|---|---|---|---|
-| `relativePath` | string | Sí | Sin ruta absoluta ni `..` |
-| `sha256` | string | Sí | 64 caracteres hexadecimales |
-| `sizeBytes` | integer | Sí | Mayor o igual a cero |
-| `logicalTarget` | string | Sí | Identificador de destino permitido, no ruta arbitraria |
+- `relativePath`: string obligatorio; ruta relativa normalizada sin traversal.
+- `sha256`: string obligatorio; 64 caracteres hexadecimales.
+- `sizeBytes`: entero no negativo obligatorio.
+- `logicalTarget`: string obligatorio; destino lógico permitido, nunca ruta absoluta arbitraria.
 
-## 5. BackupCatalogEntry
+## BackupCatalog y BackupCatalogEntry
 
-`backupId`, `machineId`, `createdAtUtc`, `schemaVersion`, `toolVersion`, `availability` y `integrityStatus`.
+El catálogo lógico privado contiene `catalogVersion` y `entries`. Cada entrada registra `backupId`, `machineId`, `createdAtUtc`, `schemaVersion`, `toolVersion`, `availability` e `integrityStatus`; puede contener una referencia lógica opaca a la ubicación privada, nunca credenciales ni rutas absolutas.
 
-El catálogo no contiene nombres de usuario, tokens, claves, rutas privadas absolutas ni contenido de respaldos.
+- `availability`: `Local`, `SyncedConfirmed`, `Unavailable`, `Unknown`.
+- `integrityStatus`: `Unknown`, `Verified`, `Failed`.
+- `SyncedConfirmed` solo se usa con evidencia de sincronización, no por copiar a una carpeta OneDrive.
+- No se debe confundir entrada publicada con archivo realmente disponible.
 
-## 6. RecoveryRun
+## EncryptedCatalogEnvelope
 
-`runId`, `backupId`, `machineId`, `startedAtUtc`, `currentStage`, `stageStatuses`, `pendingReboot`, `lastError`, `updatedAtUtc`.
+El archivo remoto público contiene exclusivamente datos necesarios para reconocer el formato y descifrar/verificar el catálogo. Se proponen los campos conceptuales `envelopeVersion`, `cipherSuite`, `kdf`, `salt`, `nonce` y `ciphertext`; la definición de formatos y parámetros queda pendiente del contrato criptográfico. Los nombres de equipos, fechas, IDs y referencias privadas deben estar dentro del contenido cifrado, no como campos visibles del sobre.
 
-El estado de ejecución es mutable y se guarda **fuera** del snapshot inmutable.
+La contraseña se consulta manualmente en Dashlane y nunca se serializa. El sobre tampoco contiene tokens de publicación GitHub.
 
-## 7. Enumeraciones iniciales
+## RecoveryRun
 
-- `stageStatuses`: Pending, Running, Completed, Attention, Skipped, Failed, RebootRequired.
-- `integrityStatus`: Unknown, Verified, Failed.
-- `availability`: Local, SyncedConfirmed, Unavailable, Unknown.
+- `runId`, `backupId`, `machineId`, `startedAtUtc`, `updatedAtUtc`.
+- `currentStage`, `stageStatuses`, `pendingReboot`, `lastError`.
+- Estados: `Pending`, `Running`, `Completed`, `Attention`, `Skipped`, `Failed`, `RebootRequired`.
+- Persistir fuera del snapshot inmutable; los mensajes de error no deben contener secretos.
 
-## 8. Reglas de seguridad
+## Reglas transversales
 
-- Nunca serializar secretos en el catálogo.
-- No usar rutas relativas del ZIP sin validación contra path traversal.
-- Validar tamaños y SHA-256 antes de aplicar archivos.
-- Los esquemas no sustituyen la validación semántica de permisos, procedencia y destinos.
+- Versionar y validar cada contrato antes de utilizarlo.
+- Rechazar rutas absolutas, `..`, enlaces peligrosos, duplicados y destinos no permitidos en ZIP.
+- Comprobar hashes y tamaños antes de aplicar archivos.
+- La validación JSON no reemplaza la validación de procedencia, autenticidad y autorización.
+- Ninguna información personal identificable ni claves de recuperación en GitHub en claro.
+- El catálogo cifrado es descubrimiento; OneDrive DOM conserva los respaldos privados.
+
+Ver `security-and-key-recovery.md` para decisiones y límites criptográficos.

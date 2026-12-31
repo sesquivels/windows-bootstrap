@@ -1,12 +1,10 @@
 # Windows Bootstrap - Experiencia de usuario
 
-**Estado:** Contrato funcional propuesto, pendiente de aprobación.
+**Estado:** Contrato funcional objetivo; aplicación pendiente.
 
-## 1. Inicio
+## Inicio
 
-La aplicación `WindowsBootstrap.exe` debe funcionar en Windows 11 recién instalado sin exigir PowerShell 7, Git ni .NET previamente instalados. La distribución objetivo es un ejecutable .NET autónomo.
-
-Menú:
+`WindowsBootstrap.exe` debe abrir en Windows 11 limpio sin requerir Git, PowerShell 7 ni runtime .NET instalado por separado. Consola interactiva navegable por teclado.
 
 1. Crear respaldo
 2. Restaurar equipo
@@ -14,40 +12,36 @@ Menú:
 4. Ver estado / continuar operación
 5. Salir
 
-Se propone detectar el hardware para sugerir equipo, sin impedir elegirlo manualmente.
+Sugerir equipo por hardware sin impedir elección manual.
 
-## 2. Crear respaldo
+## Crear respaldo
 
-- Seleccionar equipo: ThinkPad T490, ThinkCentre, SteamPC u otro perfil futuro.
-- Mostrar fuentes que serán capturadas y exclusiones.
-- Elegir destino aprobado; por defecto conservar la ruta DOM acordada para el ThinkPad mientras se define una raíz general.
-- Mostrar tamaño estimado, advertencias sobre secretos y confirmación.
-- Ejecutar capturas, hashes y manifiesto; no sobrescribir snapshots.
-- Permitir exportar ZIP.
-- Mostrar ID, fecha real, destino, archivos, errores y estado de sincronización (no inferir sincronización de la mera copia local).
+1. Seleccionar ThinkPad T490, ThinkCentre o SteamPC.
+2. Mostrar conjuntos de configuración, paquetes y exclusiones; confirmar.
+3. Proponer `C:\mnt\oneDrive\DOM\Backups\WindowsBootstrap` como destino habitual, permitiendo seleccionar otra ruta válida.
+4. Crear snapshot inmutable, manifest y hashes; ofrecer ZIP.
+5. Mostrar resultado local, estado de sincronización y errores.
+6. Actualizar catálogo local, cifrar y publicar catálogo en GitHub con autorización segura; si falla, indicar `Publicación pendiente` sin invalidar respaldo.
 
-## 3. Restaurar
+## Restaurar equipo
 
-- Seleccionar equipo y origen: catálogo/OneDrive o ZIP local.
-- Mostrar snapshots por fecha, ID y estado de integridad.
-- Validar esquema, hashes y compatibilidad antes de instalar.
-- Presentar plan con aplicaciones, configuraciones, acciones manuales, reinicios y exclusiones.
-- Pedir confirmación explícita antes de modificar el equipo.
-- Mostrar progreso por etapa y conservar un registro para reanudar.
-- Ante reinicio, detenerse de forma segura y ofrecer continuar posteriormente.
-- Al finalizar, mostrar éxito, tareas manuales y fallos sin ocultarlos.
+1. Seleccionar **Catálogo GitHub cifrado** o **Abrir ZIP local**.
+2. Si se usa GitHub, descargar catálogo sin requerir OneDrive.
+3. Solicitar contraseña de recuperación, consultada por el usuario en Dashlane; no integrarse con Dashlane ni mostrar la contraseña.
+4. Descifrar y mostrar equipo, fechas e IDs; distinguir `Registrado` de `Archivo localizado` y `Integridad verificada`.
+5. Solicitar configuración de OneDrive y ubicación real del respaldo o seleccionar ZIP.
+6. Validar contenido y presentar plan de instalación, configuración, tareas manuales y reinicios.
+7. Confirmar, ejecutar, reanudar tras reinicios y mostrar resultado detallado.
+8. Ante conflicto de archivos, respaldar y verificar original, luego preguntar antes de reemplazar.
 
-## 4. Experiencia de aceptación del ThinkPad
+## Resultado esperado ThinkPad
 
-Al abrir Windows Terminal tras la recuperación, debe iniciarse PowerShell 7 como perfil predeterminado con MesloLGL Nerd Font Mono, Oh My Posh, tema persistente, PSReadLine Vi, Fastfetch, PS-ColorScripts y las funciones del perfil restaurado.
+Windows Terminal abre PowerShell 7 con MesloLGL Nerd Font Mono, Oh My Posh, tema persistente, PSReadLine Vi, Fastfetch, PS-ColorScripts y funciones del perfil restaurado.
 
-## 5. Mensajes y accesibilidad
+## Mensajes y accesibilidad
 
-- Lenguaje claro; diferenciar `Listo`, `Requiere atención`, `Omitido`, `Falló` y `Reinicio requerido`.
-- Navegación por teclado; ninguna acción destructiva sin confirmación.
-- Nunca mostrar secretos en pantalla ni logs.
-- Si no hay OneDrive o GitHub, permitir ZIP local y explicar qué falta.
+Distinguir `Listo`, `Requiere atención`, `Omitido`, `Falló`, `Reinicio requerido`, `Publicación pendiente`. Ninguna acción destructiva sin confirmación. Nunca registrar secretos. Si falla GitHub o Dashlane no está accesible, ofrecer ZIP local; si OneDrive no está configurado, explicar el paso manual.
 
-## 6. Fuera de alcance inicial
+## Fuera de alcance
 
-Interfaz gráfica, copia de archivos personales, instalación automática de MobaXterm Professional y VMware Workstation, y migración automática de la base de Trilium.
+Interfaz gráfica, integración directa con Dashlane, OpenBao, copia de archivos personales generales, instalación automática de MobaXterm Professional y VMware Workstation, y migración automática de Trilium.

@@ -1,29 +1,35 @@
 # Windows Bootstrap - Criterios de aceptación
 
-**Estado:** Propuesta de criterios verificables; no implica que las pruebas estén completadas.
+**Estado:** Criterios definidos para pruebas futuras; ninguno se declara superado por esta documentación.
 
 | ID | Criterio | Evidencia requerida |
 |---|---|---|
-| AC-001 | El EXE abre en Windows 11 limpio sin Git, PowerShell 7 ni .NET preinstalados | Inicio real en entorno controlado |
-| AC-002 | Se puede seleccionar ThinkPad, ThinkCentre o SteamPC y obtener un plan específico | Planes comparados con perfiles |
-| AC-003 | Respaldo crea ID único, `manifest.json`, archivos y hashes válidos | Snapshot inspeccionado |
-| AC-004 | Se puede exportar ZIP y recuperarlo sin GitHub/OneDrive | Recuperación offline controlada |
-| AC-005 | El catálogo no incluye secretos y su ausencia no impide ZIP local | Revisión de contenido y flujo offline |
-| AC-006 | Se detectan archivos alterados y se rechaza la restauración | ZIP alterado rechazado |
-| AC-007 | Se conserva el estado después de un reinicio y se reanuda sin repetir etapas válidas | Recuperación interrumpida/reanudada |
-| AC-008 | OneDrive requiere configuración explícita y sus dependencias se respetan | Estado de bloqueo/continuación |
-| AC-009 | El respaldo no incluye claves privadas ni datos personales fuera del alcance | Inventario de contenido |
-| AC-010 | Terminal abre PowerShell 7 por defecto, con Meslo Nerd Font Mono | Apertura visual después de restauración |
-| AC-011 | El perfil inicia Oh My Posh con tema persistente, Fastfetch, PS-ColorScripts y PSReadLine Vi | Apertura de pwsh con perfil real |
-| AC-012 | Funciones y alias personalizados están disponibles sin pasos manuales | Comprobación funcional |
-| AC-013 | Los errores de instalación se reportan sin falso éxito | Resumen de etapas y código de salida |
-| AC-014 | VMware, MobaXterm y pasos licenciados permanecen manuales | Plan y resumen muestran intervención |
-| AC-015 | Se puede reconstruir el ThinkPad T490 desde snapshot válido en un entorno limpio | Prueba integral documentada |
+| AC-001 | El EXE abre en Windows 11 limpio sin Git, PowerShell 7 ni .NET previamente instalados | Ejecución controlada |
+| AC-002 | Permite seleccionar ThinkPad, ThinkCentre y SteamPC con planes diferenciados | Comparación con perfiles |
+| AC-003 | Respaldo genera ID, manifest, archivos y hashes válidos | Snapshot inspeccionado |
+| AC-004 | ZIP permite recuperación sin GitHub ni OneDrive | Prueba offline |
+| AC-005 | GitHub público solo recibe catálogo cifrado sin datos personales ni secretos en claro | Inspección de artefacto e historial |
+| AC-006 | Un ZIP o archivo alterado se rechaza | Prueba de manipulación |
+| AC-007 | Se conserva y reanuda estado tras reinicio | Prueba interrumpida |
+| AC-008 | OneDrive se configura explícitamente y se acepta una ruta distinta a `C:\mnt` | Recuperación con ruta alternativa |
+| AC-009 | Se excluyen secretos y archivos personales fuera del alcance | Inventario inspeccionado |
+| AC-010 | Windows Terminal abre PowerShell 7 por defecto con MesloLGL Nerd Font Mono | Verificación visual |
+| AC-011 | El perfil inicia Oh My Posh, tema persistente, Fastfetch, PS-ColorScripts y PSReadLine Vi | Apertura real |
+| AC-012 | Funciones y alias del perfil están disponibles | Comprobación funcional |
+| AC-013 | Errores y pasos manuales no se presentan como éxito | Resumen y códigos de salida |
+| AC-014 | VMware, MobaXterm y software licenciado se muestran como manuales | Plan y resumen |
+| AC-015 | Se reconstruye ThinkPad T490 desde snapshot válido en entorno limpio | Prueba integral documentada |
+| AC-016 | En Windows limpio, el catálogo cifrado se descarga y descifra con contraseña consultada en Dashlane, antes de configurar OneDrive | Prueba de descubrimiento remoto |
+| AC-017 | Clave errónea, catálogo manipulado o versión no admitida no exponen datos ni permiten restauración insegura | Pruebas negativas |
+| AC-018 | Si falla publicar en GitHub, el snapshot verificado permanece válido y la publicación queda pendiente | Fallo de red simulado |
+| AC-019 | Un conflicto respalda y verifica el destino y solicita confirmación antes de reemplazar | Prueba de conflicto y cancelación |
+| AC-020 | El programa no incluye secretos de descifrado ni tokens GitHub permanentes | Revisión de binario, código y configuración |
+| AC-021 | La aplicación distingue verificación local de sincronización OneDrive confirmada | Prueba de estados |
 
 ## Definición de terminado
 
-La primera versión utilizable se considera lista cuando AC-001, AC-003 a AC-013 y AC-015 se cumplen para ThinkPad T490; AC-002 debe demostrar selección de perfiles sin exigir reconstrucción completa de los otros dos equipos en el primer lanzamiento. Las excepciones requieren aprobación explícita y documentación.
+Primera versión ThinkPad: cumplir AC-001, AC-003 a AC-013, AC-015 a AC-021; AC-002 requiere selección de los tres perfiles, no restauración completa de ThinkCentre y SteamPC. AC-014 se documenta como alcance manual. Excepciones requieren aprobación explícita.
 
 ## No confundir
 
-Las pruebas unitarias de v0.5.3 no sustituyen la aceptación integral. Tampoco se requiere repetirlas cuando no se cambian sus componentes.
+Las pruebas unitarias de v0.5.3 no sustituyen la recuperación integral. Documentar una condición no significa haberla implementado ni probado.
