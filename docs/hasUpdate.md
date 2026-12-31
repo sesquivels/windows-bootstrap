@@ -1,80 +1,71 @@
 # Windows Bootstrap - Handoff / HAS Update
 
 **HAS = Hypothesis · Action · Status**  
-**Última actualización documental:** 2026-12-30 (Costa Rica).  
-**Propósito:** permitir que otra sesión de Copilot o una persona retome el proyecto sin reconstruir el contexto ni repetir pruebas cerradas.
+**Última actualización:** 2026-12-30, Costa Rica.  
+**Propósito:** recuperar contexto y decisiones sin repetir trabajo.
 
-> **Instrucción para quien retome:** lee primero este archivo y después `architecture.md`, `security-and-key-recovery.md`, `data-dictionary.md`, `backup-format.md`, `recovery-workflow.md`, `user-experience.md` y `acceptance-criteria.md`. Contrasta las afirmaciones con `git status`, los archivos reales y los commits; este documento es un mapa de trabajo, no prueba de ejecución.
+> **Para futuras sesiones:** leer este documento y `architecture.md`, `security-and-key-recovery.md`, `data-dictionary.md`, `backup-format.md`, `recovery-workflow.md`, `user-experience.md`, `acceptance-criteria.md`. Contrastar con Git y el código real. Documentado ≠ implementado ≠ probado.
 
-## 1. Objetivo del producto
+## Objetivo
 
-Windows Bootstrap debe ser una **consola interactiva C#/.NET autocontenida** (`WindowsBootstrap.exe`) descargable desde GitHub Releases que permita **Respaldar** o **Restaurar** un entorno Windows por equipo y fecha. Reutiliza el motor PowerShell existente, manifiestos WinGet y perfiles; el primer caso completo es **Lenovo ThinkPad T490**. **No formatear el ThinkPad** hasta superar una restauración integral controlada.
+Una consola interactiva autocontenida C#/.NET (`WindowsBootstrap.exe`) descargable desde GitHub Releases que permita **Respaldar** o **Restaurar** Windows por equipo y fecha. Reutiliza PowerShell y los paquetes existentes. **ThinkPad T490 es el primer objetivo integral; NO formatear hasta validar recuperación limpia.** ThinkCentre y SteamPC tendrán perfiles propios.
 
-## 2. Decisiones cerradas
+## Decisiones cerradas
 
-- Repositorio público único: `sesquivels/windows-bootstrap`, rama `main`; código C# futuro en `app/WindowsBootstrap/`.
-- Perfiles de máquina en `machines/`: ThinkPad T490, ThinkCentre y SteamPC; grupos compartidos en `packages/`.
-- Snapshot privado inmutable: directorio versionado, `manifest.json`, archivos y hashes; exportación ZIP alternativa.
-- Destino habitual de snapshots nuevos: `C:\mnt\oneDrive\DOM\Backups\WindowsBootstrap`. **No mover** respaldos históricos de `C:\mnt\oneDrive\DOM\Backups\PowerShellProfile`. En Windows limpio la ruta OneDrive puede ser distinta.
-- GitHub público: distribución del EXE y **catálogo de descubrimiento cifrado**, no los respaldos ni datos personales identificables en claro.
-- Dashlane: custodia manual de la clave/contraseña de recuperación. **No** integrar Dashlane por API ni incrustar secretos en el EXE. OpenBao está **fuera de alcance**.
-- Recuperación: consultar catálogo remoto antes de configurar OneDrive; descifrar con clave consultada en Dashlane; seleccionar respaldo; localizar archivos en OneDrive o abrir ZIP.
-- Conflictos: comparar hash, respaldar y verificar archivo de destino, pedir confirmación antes de reemplazar.
-- C# coordina, PowerShell ejecuta. Documentación y esquemas antes de programar C#.
-- No dar por confirmada la sincronización OneDrive solo porque un archivo existe localmente.
+- Repositorio único público `sesquivels/windows-bootstrap`, rama `main`, app futura en `app/WindowsBootstrap/`.
+- Perfiles en `machines/`; grupos reutilizables en `packages/`.
+- Snapshots privados inmutables con `manifest.json`, hashes y exportación ZIP.
+- OneDrive DOM: nuevos respaldos habitualmente en `C:\mnt\oneDrive\DOM\Backups\WindowsBootstrap`; no alterar los históricos en `PowerShellProfile`. En Windows limpio la ruta puede variar.
+- GitHub: catálogo de descubrimiento **cifrado** y distribución del EXE; nunca respaldos reales ni PII en claro.
+- Dashlane: custodia manual de la clave; no integración API. OpenBao fuera de alcance. No incrustar secretos ni tokens en el EXE.
+- Descubrir respaldos desde GitHub antes de configurar OneDrive; ofrecer ZIP como alternativa.
+- Conflictos: comparar hash, respaldar y verificar destino, pedir confirmación antes de reemplazar.
+- C# coordina; PowerShell ejecuta. Documentar y validar contratos antes de implementar.
 
-## 3. Línea base comprobable
+## Línea base y evidencia
 
-- Base de scripts: PowerShell **v0.5.3**; los módulos existentes no se deben reescribir sin motivo.
-- Commit etapa 6 con cambios de paquetes y respaldo de desarrollo: `fc825168`.
-- Commit documentación inicial: `f22e662`.
-- Commit de arquitectura y seguridad: `801b52be`.
-- Último commit documental conocido antes de este archivo: `83fdf170` (`docs: align recovery contracts with encrypted GitHub catalog`).
-- Carpetas existentes: `.vscode/`, `app/`, `config/`, `docs/`, `drivers/`, `machines/`, `packages/`, `profiles/`, `schemas/`, `scripts/`, `tests/`.
-- Se verificó previamente igualdad SHA-256 del perfil PowerShell del repositorio y el activo en ThinkPad: `243239CF225C2937C1182252B2A19E81C19FD4238E0BB4197FB9483BDEC5DB27`. Esto no equivale a probar una restauración limpia.
-- **No** se ha implementado ni validado todavía el EXE, el catálogo cifrado operativo, los cuatro esquemas ni la recuperación integral.
+- PowerShell v0.5.3 existente. Commits: etapa 6 `fc825168`, documentación `f22e662`, seguridad `801b52be`, contratos `83fdf170`, handoff inicial `bed7b059`.
+- HAS-002: esquemas creados en `7656d39d`; pruebas en `70c1929a`; corrección de metadatos en `1052947bbfbe478547e6425a11e840f72a8416c5`.
+- **Evidencia HAS-002 (usuario, ThinkPad T490, PowerShell 7.7.1):** `[PASS] machine`, `[PASS] backup`, `[PASS] catalog`, `[PASS] recovery-state`; `HAS-002: PASS (4 schema cases, 8 assertions)`; `$LASTEXITCODE = 0`.
+- El fallo inicial `Cannot parse the JSON schema` se debió a URLs `$schema` alteradas. Se restauró `https://<scrubbed-url-domain>/draft/2020-12/schema%60 y se eliminó `$id`; se repitió la prueba satisfactoriamente. Los cambios se publicaron en el commit anterior.
+- Esta evidencia cubre **cuatro casos sintéticos válidos y cuatro inválidos**, no una auditoría exhaustiva de seguridad ni una restauración real.
+- El perfil PowerShell del repositorio coincidió previamente con el activo: SHA-256 `243239CF225C2937C1182252B2A19E81C19FD4238E0BB4197FB9483BDEC5DB27`.
+- El EXE, catálogo cifrado operativo y restauración integral aún **no están implementados**.
 
-## 4. HAS: Hypothesis / Action / Status
+## HAS: Hypothesis / Action / Status
 
-| ID | Hypothesis (hipótesis o requisito a validar) | Action (acción verificable) | Status |
+| ID | Hypothesis | Action | Status |
 |---|---|---|---|
-| HAS-001 | Los contratos documentales describen la UX y el almacenamiento aprobados | Revisar siete documentos y referencias cruzadas | **Documentado; revisión de consistencia pendiente** |
-| HAS-002 | Los cuatro contratos JSON pueden representar perfiles, snapshots, catálogo y ejecución | Crear y validar `schemas/machine.schema.json`, `backup.schema.json`, `catalog.schema.json`, `recovery-state.schema.json` | **NEXT / No iniciado** |
-| HAS-003 | Los paquetes existentes pueden reutilizarse por equipo sin duplicar instalación | Crear perfiles en `machines/`; validar referencias reales a `packages/` | **Pendiente** |
-| HAS-004 | Un catálogo cifrado en GitHub permite descubrir respaldos antes de configurar OneDrive | Cerrar contrato criptográfico y autenticidad; implementar prueba de descifrado en Windows limpio | **Diseño parcial; no implementado** |
-| HAS-005 | La publicación del catálogo no requiere un token permanente embebido | Diseñar autorización explícita y manejo de fallos/concurrencia | **Pendiente** |
-| HAS-006 | Un snapshot puede restaurarse desde ZIP sin GitHub ni OneDrive | Validar estructura, integridad y protección contra rutas peligrosas | **Pendiente** |
-| HAS-007 | Se puede reanudar una recuperación después de reiniciar | Implementar estado persistente fuera del snapshot y probar interrupción | **Pendiente** |
-| HAS-008 | Windows Terminal se configura correctamente desde Windows limpio | Resolver inicialización de `settings.json`/perfil pwsh y verificar personalizaciones | **Riesgo conocido; pendiente** |
-| HAS-009 | OneDrive DOM es accesible aunque la ruta local cambie | Implementar selección/detección de ruta y confirmar disponibilidad real | **Pendiente** |
-| HAS-010 | El ThinkPad se reconstruye de forma verificable | Ejecutar criterios AC-001 a AC-021 aplicables y documentar evidencias | **Bloqueado por implementación; NO formatear** |
+| HAS-001 | Contratos documentales coherentes | Revisión cruzada de documentos | Documentado; revisión final pendiente |
+| HAS-002 | Cuatro esquemas JSON aceptan datos válidos y rechazan inválidos | `tests/test-schemas.ps1`, 8 comprobaciones | **VALIDADO: 4 PASS, exit 0, publicado** |
+| HAS-003 | Reutilizar paquetes por equipo sin duplicarlos | Crear perfiles `machines/` y validar referencias reales | **NEXT / No iniciado** |
+| HAS-004 | Catálogo cifrado descubre respaldos antes de OneDrive | Contrato criptográfico y prueba en Windows limpio | Diseño parcial |
+| HAS-005 | Publicar sin token permanente en EXE | Autorización segura, errores y concurrencia | Pendiente |
+| HAS-006 | Restaurar desde ZIP sin GitHub ni OneDrive | Validar integridad y rutas seguras | Pendiente |
+| HAS-007 | Reanudar tras reinicio | Estado persistente y prueba de interrupción | Pendiente |
+| HAS-008 | Terminal funciona desde Windows limpio | Inicialización `settings.json` y perfil pwsh | Riesgo conocido |
+| HAS-009 | OneDrive funciona con rutas distintas | Detección/selección y confirmación de sincronización | Pendiente |
+| HAS-010 | Reconstruir ThinkPad integralmente | Criterios AC aplicables y evidencia | Bloqueado; NO formatear |
 
-**Estados válidos del tablero:** `No iniciado`, `En progreso`, `Bloqueado`, `Pendiente de decisión`, `Validado`, `Descartado`. No marcar `Validado` sin evidencia reproducible.
+## NEXT STEP: HAS-003
 
-## 5. NEXT STEP exacto
+1. Leer **contenido real** de `packages/essential.json`, `development.json`, `optional.json`, `inventory.json` y `schemas/machine.schema.json` antes de elegir referencias.
+2. Crear perfiles en `machines/` para ThinkPad T490, ThinkCentre y SteamPC. No inventar inventarios ni declarar completos los dos últimos; registrar lo que falta confirmar.
+3. Comprobar que cada grupo y paquete referenciado existe, que las exclusiones se aplican y que los perfiles cumplen `machine.schema.json`.
+4. Agregar pruebas reproducibles con casos positivos y negativos, sin datos personales.
+5. Publicar cambios en commit dedicado, registrar evidencia aquí y pasar al siguiente HAS.
 
-1. **Ahora:** crear los cuatro esquemas JSON en `schemas/` basados en el diccionario y documentos aprobados. Elegir JSON Schema Draft 2020-12, fijar campos obligatorios, enumeraciones, validación estricta y referencias entre entidades. **No inventar** campos secretos ni rutas personales.
-2. Antes de cerrar `catalog.schema.json`, distinguir **catálogo lógico descifrado** del **sobre público cifrado**; documentar contrato criptográfico pendiente (KDF, algoritmo autenticado, salt/nonce, autenticidad y antirretroceso). Si requiere dos esquemas, justificar el cambio documental.
-3. Validar los esquemas con ejemplos sintéticos **marcados como sintéticos**, sin afirmar que representan respaldos reales.
-4. Publicar commit exclusivo de esquemas, sincronizar repositorio local.
-5. Crear perfiles de ThinkPad, ThinkCentre y SteamPC en `machines/` usando nombres de paquetes realmente existentes; no asumir inventarios completos de los dos últimos.
-6. Solo entonces iniciar la consola en `app/WindowsBootstrap/`, integrar PowerShell por etapas y realizar pruebas de aceptación.
+## Abierto / riesgos
 
-## 6. Límites y decisiones abiertas
+- Formato del sobre público cifrado, KDF, autenticidad/antirretroceso y rotación de claves.
+- Autorización de escritura GitHub sin token embebido.
+- Política de cifrado de ZIP (distinta del catálogo), rollback y sincronización OneDrive.
+- Inicialización de Terminal, reanudación y licencias manuales.
 
-- Contrato criptográfico definitivo y rotación/recuperación de claves.
-- Mecanismo autorizado de escritura en GitHub público sin token fijo.
-- Cifrado o no de ZIP privados: **no confundir** con cifrado del catálogo.
-- Política de rollback tras fallos de reemplazo.
-- Detección fiable de sincronización OneDrive y reinicio/reanudación.
-- Disponibilidad de versiones antiguas de paquetes y licencias manuales.
+## Política de trabajo
 
-## 7. Política de trabajo para futuras sesiones
-
-- **Primero verificar**, luego concluir. Diferenciar `documentado`, `implementado`, `probado` y `publicado`.
-- Trabajar en pasos pequeños, con un objetivo y una comprobación por etapa.
-- No repetir pruebas superadas si el código correspondiente no cambió.
-- Antes de modificar GitHub: revisar rama y estado; si se publica remotamente, pedir `git pull --ff-only origin main` en la copia local antes de nuevos cambios.
-- No hacer `git add .` a ciegas ni publicar archivos de respaldo, secretos o información personal.
-- Actualizar **este archivo HAS** al cerrar cada hito: fecha, hipótesis, acción, resultado/evidencia, estado y próximo paso.
-- Si el contexto se pierde, **no empezar de cero ni asumir que el proyecto está terminado**: consultar este handoff, documentación, árbol y commits.
+- Un paso verificable por vez; no repetir pruebas ya superadas si no cambió el componente.
+- No confundir una prueba de esquema con recuperación funcional.
+- Nunca publicar claves, respaldos, rutas personales completas ni PII en GitHub.
+- Después de commits remotos, sincronizar local con `git pull --ff-only origin main` antes de editar.
+- Actualizar este HAS con **Hypothesis, Action, Status, evidencia y NEXT** al cerrar cada hito.
