@@ -1,24 +1,145 @@
 {
-  "$schema": "https://<scrubbed-url-domain>/draft/2020-12/schema",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Windows Bootstrap BackupSnapshot",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "backupId", "machineId", "createdAtUtc", "toolVersion", "sourceOS", "selectedPackageGroups", "packages", "files"],
+  "required": [
+    "schemaVersion",
+    "backupId",
+    "machineId",
+    "createdAtUtc",
+    "toolVersion",
+    "sourceOS",
+    "selectedPackageGroups",
+    "packages",
+    "files"
+  ],
   "properties": {
-    "schemaVersion": {"const": "1.0"},
-    "backupId": {"type": "string", "minLength": 1},
-    "machineId": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
-    "createdAtUtc": {"type": "string", "format": "date-time"},
-    "toolVersion": {"type": "string", "minLength": 1},
-    "sourceOS": {"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string", "minLength": 1}, "version": {"type": "string"}, "build": {"type": "string"}}},
-    "selectedPackageGroups": {"description": "Effective E/D/O category selection for this snapshot; not the machine profile defaults.", "type": "array", "uniqueItems": true, "items": {"enum": ["essential", "development", "optional"]}},
-    "packages": {"type": "array", "items": {"$ref": "#/$defs/package"}},
-    "files": {"type": "array", "items": {"$ref": "#/$defs/file"}},
-    "manualSteps": {"type": "array", "items": {"type": "string"}},
-    "exclusions": {"type": "array", "items": {"type": "string"}}
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "backupId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "machineId": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "createdAtUtc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "toolVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sourceOS": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string"
+        },
+        "build": {
+          "type": "string"
+        }
+      }
+    },
+    "selectedPackageGroups": {
+      "description": "Effective E/D/O category selection for this snapshot; not the machine profile defaults.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "essential",
+          "development",
+          "optional"
+        ]
+      }
+    },
+    "packages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/package"
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/file"
+      }
+    },
+    "manualSteps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "exclusions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
   },
   "$defs": {
-    "package": {"type": "object", "additionalProperties": false, "required": ["packageId", "source"], "properties": {"packageId": {"type": "string", "minLength": 1}, "source": {"type": "string", "minLength": 1}, "version": {"type": "string"}}},
-    "file": {"type": "object", "additionalProperties": false, "required": ["relativePath", "sha256", "sizeBytes", "logicalTarget"], "properties": {"relativePath": {"type": "string", "minLength": 1, "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\u0000]+$"}, "sha256": {"type": "string", "pattern": "^[A-Fa-f0-9]{64}$"}, "sizeBytes": {"type": "integer", "minimum": 0}, "logicalTarget": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}}}
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "packageId",
+        "source"
+      ],
+      "properties": {
+        "packageId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "relativePath",
+        "sha256",
+        "sizeBytes",
+        "logicalTarget"
+      ],
+      "properties": {
+        "relativePath": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\u0000]+$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{64}$"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "logicalTarget": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        }
+      }
+    }
   }
 }
