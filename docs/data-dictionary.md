@@ -1,81 +1,84 @@
 # Windows Bootstrap - Diccionario de datos
 
-**Estado:** Contrato de diseño para generar los esquemas JSON; implementación pendiente.
+**Estado:** Contratos JSON Schema 2020-12 creados y probados con casos sintéticos; aplicación y respaldo integral pendientes.
 
 ## Entidades
 
 | Entidad | Clave | Responsabilidad |
 |---|---|---|
-| `MachineProfile` | `machineId` | Política de aplicaciones y configuraciones por equipo |
-| `BackupSnapshot` | `backupId` | Captura inmutable |
+| `MachineProfile` | `machineId` | Valores predeterminados por equipo |
+| `BackupSnapshot` | `backupId` | Captura inmutable de la selección efectiva |
 | `BackupFile` | `relativePath` | Archivo y su integridad |
-| `PackageSelection` | `packageId` | Selección congelada de aplicaciones |
-| `BackupCatalog` | `catalogVersion` | Índice lógico privado de respaldos |
-| `BackupCatalogEntry` | `backupId` | Entrada para descubrir un respaldo |
-| `EncryptedCatalogEnvelope` | `envelopeVersion` | Contenedor público cifrado en GitHub |
+| `PackageSelection` | `packageId` | Aplicación congelada en el respaldo |
+| `BackupCatalog` | `catalogVersion` | Índice lógico privado |
+| `BackupCatalogEntry` | `backupId` | Descubrimiento de respaldo |
+| `EncryptedCatalogEnvelope` | `envelopeVersion` | Contenedor cifrado público |
 | `RecoveryRun` | `runId` | Estado mutable de recuperación |
 
 ## MachineProfile
 
-- `schemaVersion`: string obligatorio, versión del contrato.
-- `machineId`: string obligatorio, identificador estable (`thinkpad-t490`, `thinkcentre`, `steampc`).
-- `displayName`: string obligatorio, nombre visible localmente.
-- `hardwareMatch`: objeto opcional, sugerencia de identificación, nunca autoridad única.
-- `packageGroups`: array de strings obligatorio, grupos existentes de `packages/`.
-- `extraPackages`: array opcional, aplicaciones específicas.
-- `excludedPackages`: array de strings opcional.
-- `configurationSets`: array de strings obligatorio.
-- `manualSteps`: array de strings opcional.
+- `schemaVersion`: string obligatorio.
+- `machineId`: identificador estable; primera versión funcional `thinkpad-t490`.
+- `displayName`: nombre visible localmente.
+- `hardwareMatch`: sugerencia opcional, no autoridad única.
+- `packageGroups`: array obligatorio de grupos **predeterminados**, no una selección forzada.
+- `extraPackages`, `excludedPackages`: ajustes del perfil.
+- `configurationSets`: array obligatorio de configuraciones predeterminadas.
+- `manualSteps`: pasos opcionales.
+
+ThinkCentre y SteamPC se posponen. La selección interactiva de una operación no sobrescribe el perfil.
 
 ## BackupSnapshot (`manifest.json`)
 
-- `schemaVersion`: string obligatorio.
-- `backupId`: string obligatorio, único e inmutable.
-- `machineId`: string obligatorio.
-- `createdAtUtc`: string obligatorio, fecha UTC ISO 8601.
-- `toolVersion`: string obligatorio.
-- `sourceOS`: objeto obligatorio, metadatos mínimos de Windows.
-- `packages`: array obligatorio, selección congelada.
+Campos obligatorios según `schemas/backup.schema.json`:
+
+- `schemaVersion`: string, actualmente `1.0`.
+- `backupId`: identificador único e inmutable.
+- `machineId`: identificador de equipo.
+- `createdAtUtc`: fecha/hora UTC ISO 8601.
+- `toolVersion`: versión del ejecutor.
+- `sourceOS`: objeto con `name` obligatorio y `version`, `build` opcionales.
+- **`selectedPackageGroups`**: array obligatorio de valores únicos de `essential`, `development`, `optional`; registra la selección **efectiva** E/D/O confirmada para este snapshot, no los defaults del perfil. El esquema actual permite array vacío; la interfaz deberá tratar explícitamente ese caso.
+- `packages`: array obligatorio de objetos con `packageId` y `source` (y `version` opcional); registra los paquetes efectivos resultantes, no solo sus categorías.
 - `files`: array obligatorio de `BackupFile`.
-- `manualSteps`: array opcional.
-- `exclusions`: array opcional.
+
+Campos opcionales actuales: `manualSteps`, `exclusions`.
+
+**Configuraciones efectivas:** el usuario seleccionará `configurationSets` de forma independiente de E/D/O. El esquema `backup.schema.json` **todavía no contiene** `selectedConfigurationSets` y rechaza campos desconocidos (`additionalProperties: false`). Por tanto, no debe afirmarse que el manifiesto ya conserva esa selección. Antes de implementar el respaldo de configuraciones, se deberá acordar y validar una extensión del contrato, con pruebas positivas y negativas; mientras tanto, el selector E/D/O no debe modificar ni inferir esa selección.
 
 ## BackupFile
 
-- `relativePath`: string obligatorio; ruta relativa normalizada sin traversal.
-- `sha256`: string obligatorio; 64 caracteres hexadecimales.
-- `sizeBytes`: entero no negativo obligatorio.
-- `logicalTarget`: string obligatorio; destino lógico permitido, nunca ruta absoluta arbitraria.
+- `relativePath`: ruta relativa normalizada, sin traversal.
+- `sha256`: 64 caracteres hexadecimales.
+- `sizeBytes`: entero no negativo.
+- `logicalTarget`: destino lógico permitido, no ruta absoluta arbitraria.
 
 ## BackupCatalog y BackupCatalogEntry
 
-El catálogo lógico privado contiene `catalogVersion` y `entries`. Cada entrada registra `backupId`, `machineId`, `createdAtUtc`, `schemaVersion`, `toolVersion`, `availability` e `integrityStatus`; puede contener una referencia lógica opaca a la ubicación privada, nunca credenciales ni rutas absolutas.
+Catálogo privado: `catalogVersion`, `entries`. Cada entrada identifica `backupId`, `machineId`, `createdAtUtc`, `schemaVersion`, `toolVersion`, `availability`, `integrityStatus` y, cuando corresponda, referencia lógica opaca; nunca credenciales o rutas absolutas.
 
 - `availability`: `Local`, `SyncedConfirmed`, `Unavailable`, `Unknown`.
 - `integrityStatus`: `Unknown`, `Verified`, `Failed`.
-- `SyncedConfirmed` solo se usa con evidencia de sincronización, no por copiar a una carpeta OneDrive.
-- No se debe confundir entrada publicada con archivo realmente disponible.
+- `SyncedConfirmed` requiere evidencia de sincronización; una carpeta local OneDrive no basta.
+- La publicación del índice no garantiza disponibilidad del archivo.
 
 ## EncryptedCatalogEnvelope
 
-El archivo remoto público contiene exclusivamente datos necesarios para reconocer el formato y descifrar/verificar el catálogo. Se proponen los campos conceptuales `envelopeVersion`, `cipherSuite`, `kdf`, `salt`, `nonce` y `ciphertext`; la definición de formatos y parámetros queda pendiente del contrato criptográfico. Los nombres de equipos, fechas, IDs y referencias privadas deben estar dentro del contenido cifrado, no como campos visibles del sobre.
-
-La contraseña se consulta manualmente en Dashlane y nunca se serializa. El sobre tampoco contiene tokens de publicación GitHub.
+Contenedor remoto público: campos conceptuales `envelopeVersion`, `cipherSuite`, `kdf`, `salt`, `nonce`, `ciphertext`; parámetros y autenticidad pendientes del contrato criptográfico. Identificadores, fechas y referencias privadas van dentro del cifrado. Dashlane custodia manualmente la clave; no serializarla ni publicar tokens GitHub.
 
 ## RecoveryRun
 
 - `runId`, `backupId`, `machineId`, `startedAtUtc`, `updatedAtUtc`.
 - `currentStage`, `stageStatuses`, `pendingReboot`, `lastError`.
 - Estados: `Pending`, `Running`, `Completed`, `Attention`, `Skipped`, `Failed`, `RebootRequired`.
-- Persistir fuera del snapshot inmutable; los mensajes de error no deben contener secretos.
+- Persistir fuera del snapshot; no incluir secretos en errores.
 
 ## Reglas transversales
 
-- Versionar y validar cada contrato antes de utilizarlo.
+- Validar esquema y semántica antes de utilizar un respaldo; el JSON Schema no comprueba por sí solo la correspondencia entre grupos y paquetes.
 - Rechazar rutas absolutas, `..`, enlaces peligrosos, duplicados y destinos no permitidos en ZIP.
-- Comprobar hashes y tamaños antes de aplicar archivos.
-- La validación JSON no reemplaza la validación de procedencia, autenticidad y autorización.
-- Ninguna información personal identificable ni claves de recuperación en GitHub en claro.
-- El catálogo cifrado es descubrimiento; OneDrive DOM conserva los respaldos privados.
+- Verificar hashes y tamaños antes de restaurar; integridad no demuestra autenticidad ni autorización.
+- Sin información personal identificable ni claves en claro en GitHub.
+- GitHub contiene descubrimiento cifrado; OneDrive DOM conserva respaldos privados.
 
-Ver `security-and-key-recovery.md` para decisiones y límites criptográficos.
+Ver `security-and-key-recovery.md` y `backup-format.md`.

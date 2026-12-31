@@ -27,7 +27,8 @@ Crear consola interactiva C#/.NET autocontenida (`WindowsBootstrap.exe`) para **
 - Base PowerShell v0.5.3. Etapa 6 `fc825168`, docs iniciales `f22e662`, seguridad `801b52be`, contratos `83fdf170`, HAS inicial `bed7b059`.
 - HAS-002: esquemas `7656d39d`, pruebas `70c1929a`, corrección `1052947b`. **Validado por usuario en PowerShell 7.7.1: 4 PASS, 8 assertions, Exit Code 0.**
 - HAS-003 ThinkPad: perfil publicado `97abc1e`, prueba corregida `44b2efc`. **Usuario:** `[PASS] thinkpad-t490`, `[PASS] invalid machineId rejected`, `[PASS] missing package group rejected`, `HAS-003: PASS (1 machine profile(s), 2 negative checks)`, Exit Code 0. JSON aprobado por el usuario.
-- HAS-003 contrato de selección: docs `2651125`; `selectedPackageGroups` añadido a `schemas/backup.schema.json` y regresión actualizada en `f5f8c42`. **Regresión inicial:** 3 PASS, 1 FAIL (`backup: Cannot parse the JSON schema`). Se comprobó URI `$schema` alterada; usuario la corrigió localmente. **Regresión posterior:** 4 PASS, 8 assertions, sin fallo reportado; commit de corrección confirmado en GitHub: `a3e0ff62bf8e693bf2c9da5906285b24b8fdbc44`.
+- HAS-003 contrato de selección: docs `2651125`; `selectedPackageGroups` añadido a `schemas/backup.schema.json` y regresión actualizada en `f5f8c42`. **Regresión inicial:** 3 PASS, 1 FAIL (`backup: Cannot parse the JSON schema`). Se comprobó URI `$schema` alterada; usuario la corrigió localmente. **Regresión posterior:** 4 PASS, 8 assertions; commit de corrección confirmado en GitHub: `a3e0ff62bf8e693bf2c9da5906285b24b8fdbc44`.
+- HAS-003 documentación de selección efectiva: `data-dictionary.md` y `backup-format.md` alineados con el esquema. **Documentado, no probado como aplicación.** El contrato actual no tiene `selectedConfigurationSets`; extensión y pruebas pendientes antes de implementar respaldo de configuraciones.
 - Esta evidencia prueba casos sintéticos de esquema, **no** el selector C# ni la restauración integral. Evitar reintroducir metadatos `$schema` alterados al publicar desde conectores; validar el contenido recuperado.
 - `packages/inventory.json` existe localmente y está excluido por `.gitignore`; no publicar.
 - Perfil PowerShell activo y repositorio coincidieron previamente SHA-256 `243239CF225C2937C1182252B2A19E81C19FD4238E0BB4197FB9483BDEC5DB27`.
@@ -39,7 +40,7 @@ Crear consola interactiva C#/.NET autocontenida (`WindowsBootstrap.exe`) para **
 |---|---|---|---|
 | HAS-001 | Contratos documentales coherentes | Revisión cruzada | Documentado; revisión final pendiente |
 | HAS-002 | Esquemas JSON validan datos sintéticos | `tests/test-schemas.ps1` | **VALIDADO: 4 PASS, exit 0 (base)** |
-| HAS-003 | ThinkPad usa grupos compartidos y selección E/D/O por operación | Perfil probado; contrato `selectedPackageGroups` probado; selector pendiente | **En progreso** |
+| HAS-003 | ThinkPad usa grupos compartidos y selección E/D/O por operación | Perfil y contrato probados; docs alineados; selector pendiente | **En progreso** |
 | HAS-004 | Catálogo cifrado descubre respaldos antes de OneDrive | Contrato criptográfico y prueba en Windows limpio | Diseño parcial |
 | HAS-005 | Publicar sin token fijo en EXE | Autorización segura | Pendiente |
 | HAS-006 | Restaurar ZIP sin GitHub/OneDrive | Integridad y rutas | Pendiente |
@@ -51,8 +52,8 @@ Crear consola interactiva C#/.NET autocontenida (`WindowsBootstrap.exe`) para **
 ## NEXT STEP: HAS-003
 
 1. No crear perfiles ThinkCentre/SteamPC en este ciclo.
-2. Actualizar `docs/data-dictionary.md` y `docs/backup-format.md` para reflejar `selectedPackageGroups` obligatorio en snapshots nuevos; definir también cómo registrar selección efectiva de `configurationSets` antes de implementar.
-3. Revisar que el esquema remoto `backup.schema.json` conserve la URI oficial de Draft 2020-12; evitar alteraciones en nuevas publicaciones.
+2. `selectedPackageGroups` ya está en esquema y documentación. **Pendiente de decisión:** registrar selección efectiva de configuraciones mediante `selectedConfigurationSets` (no existe en el esquema actual); aprobar alcance, modificar esquema y tests antes de implementarla.
+3. Comprobar que `backup.schema.json` conserve la URI oficial de Draft 2020-12; no editar el esquema innecesariamente.
 4. Implementar selector de teclado E/D/O en `app/WindowsBootstrap/` cuando comience C#; probar combinaciones, Enter, Esc, no persistencia y plan efectivo.
 5. Registrar evidencia y commits; **no declarar selector implementado solo por tenerlo documentado**.
 

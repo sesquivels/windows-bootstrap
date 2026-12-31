@@ -1,42 +1,51 @@
 # Windows Bootstrap - Formato de respaldo
 
-**Estado:** Diseño aprobado conceptualmente; formato universal todavía no implementado.
+**Estado:** Contrato de diseño; snapshots universales y restauración integral todavía no implementados.
 
 ## Almacenamiento
 
-Raíz habitual de nuevos respaldos: `C:\mnt\oneDrive\DOM\Backups\WindowsBootstrap`.
+Raíz habitual: `C:\mnt\oneDrive\DOM\Backups\WindowsBootstrap`.
 
-Organización lógica: `machines/{machineId}/{backupId}/`, con `manifest.json`, directorio `files/` y `logs/` opcional sin secretos. El catálogo local se guarda separado de los snapshots. Los respaldos históricos en `C:\mnt\oneDrive\DOM\Backups\PowerShellProfile` permanecen intactos.
+Organización lógica: `machines/{machineId}/{backupId}/`, con `manifest.json`, `files/` y `logs/` opcional sin secretos. El catálogo local se mantiene separado. No mover respaldos históricos en `C:\mnt\oneDrive\DOM\Backups\PowerShellProfile`.
 
-La ruta `C:\mnt` es una preferencia del equipo actual, **no** una precondición para recuperar Windows: el usuario puede elegir una ruta OneDrive distinta tras el formateo.
+`C:\mnt` no es requisito de recuperación: después de formatear se elegirá la ubicación real de OneDrive.
+
+## Selección efectiva y manifiesto
+
+- `machines/thinkpad-t490.json` define **defaults** E+D+O. La interfaz permite alternar `E`, `D`, `O`, confirmar con Enter o cancelar con Esc.
+- La selección confirmada afecta **solo a la operación actual** y no reescribe el perfil.
+- Todo snapshot nuevo debe contener `selectedPackageGroups`, array obligatorio de valores únicos `essential`, `development`, `optional`, conforme a `schemas/backup.schema.json`.
+- `packages` conserva la lista efectiva de paquetes (`packageId`, `source`, `version` opcional). No reconstruir el plan de restauración a partir de defaults que pueden cambiar después.
+- El esquema permite una selección de grupos vacía. La interfaz deberá comunicarla claramente; no debe sustituirla silenciosamente por E+D+O.
+- Los `configurationSets` se eligen **independientemente** de las categorías de paquetes. **Pendiente de contrato:** `backup.schema.json` aún no admite `selectedConfigurationSets`. Antes de respaldar/restaurar esas configuraciones, aprobar el campo, extender esquema y pruebas, y registrar la selección efectiva sin inferirla de E/D/O.
 
 ## Inmutabilidad y exportación
 
 - Cada snapshot tiene ID único; nunca sobrescribir uno completado.
-- `manifest.json` contiene equipo, fecha UTC, versión, selección efectiva de paquetes, archivos, hashes y exclusiones.
+- `manifest.json` conserva equipo, fecha UTC, versión, selección efectiva de categorías, paquetes, archivos, hashes y exclusiones.
 - `files/` utiliza rutas relativas normalizadas y destinos lógicos permitidos.
-- Exportar ZIP con el mismo contenido lógico del snapshot; debe poder abrirse sin GitHub ni OneDrive.
+- Exportar ZIP con el mismo contenido lógico del snapshot, recuperable sin GitHub ni OneDrive.
 - No ejecutar scripts incorporados en un ZIP no confiable.
 
 ## Integridad
 
-Antes de restaurar, verificar esquema, tamaños y SHA-256 de todos los archivos; rechazar rutas absolutas, `..`, entradas duplicadas, enlaces peligrosos y destinos no permitidos. Verificar integridad no equivale por sí solo a demostrar procedencia/autenticidad.
+Antes de restaurar, verificar esquema, tamaños y SHA-256 de todos los archivos; rechazar rutas absolutas, `..`, entradas duplicadas, enlaces peligrosos y destinos no permitidos. La integridad no prueba por sí sola la autenticidad.
 
 ## Aplicaciones y exclusiones
 
-Congelar en el manifiesto los paquetes y fuentes elegidos al respaldar. No garantizar disponibilidad futura de versiones retiradas. Excluir por defecto claves privadas, tokens, contraseñas y archivos personales fuera del alcance. Trilium requiere reconexión a Kubernetes; VMware Workstation y MobaXterm Professional conservan pasos manuales.
+Congelar paquetes y fuentes elegidos. No garantizar disponibilidad futura de versiones retiradas. Excluir por defecto claves privadas, tokens, contraseñas y archivos personales fuera del alcance. Trilium requiere reconexión a Kubernetes; VMware Workstation y MobaXterm Professional mantienen pasos manuales.
 
 ## Catálogos
 
-- **Local privado:** referencia de snapshots creados y su estado de integridad y sincronización.
-- **Remoto GitHub público:** versión cifrada del catálogo lógico, sin metadatos identificables visibles. La aplicación lo consulta antes de configurar OneDrive y solicita la clave custodiada en Dashlane.
-- Publicar solo tras verificar el respaldo y con autorización segura; un fallo de publicación deja el snapshot válido y el catálogo remoto pendiente.
-- Una entrada en GitHub no garantiza que el contenido exista en la nube.
+- **Local privado:** índice de snapshots y estado de integridad/sincronización.
+- **Remoto GitHub público:** catálogo lógico cifrado, sin metadatos identificables visibles. La aplicación lo consulta antes de configurar OneDrive y solicita la clave custodiada en Dashlane.
+- Publicar tras verificar respaldo y mediante autorización segura; un fallo de publicación deja el snapshot válido y el catálogo remoto pendiente.
+- Una entrada remota no garantiza disponibilidad del respaldo.
 
 ## ZIP y cifrado
 
-El cifrado del catálogo **no** protege automáticamente el ZIP. La política de cifrado de snapshots privados se definirá por separado; no se debe afirmar que estén cifrados por Windows Bootstrap hasta implementarlo y validarlo.
+El cifrado del catálogo **no** cifra el ZIP. La política de cifrado de snapshots se definirá por separado; no afirmar que Windows Bootstrap los cifra hasta implementarlo y probarlo.
 
 ## Sincronización y recuperación
 
-Distinguir `Verified` local de `SyncedConfirmed` con evidencia. Recuperación alternativa: abrir ZIP manualmente si no hay GitHub, Dashlane o OneDrive disponible. Ver `security-and-key-recovery.md`.
+Distinguir `Verified` local de `SyncedConfirmed` con evidencia. Permitir ZIP manual como alternativa si GitHub, Dashlane u OneDrive no están disponibles. Ver `security-and-key-recovery.md`.
