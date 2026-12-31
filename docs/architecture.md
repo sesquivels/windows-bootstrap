@@ -1,74 +1,78 @@
 # Windows Bootstrap - Arquitectura
 
-**Estado:** Diseño propuesto para etapa 6; no implementado íntegramente.  
+**Estado:** Diseño aprobado en sus componentes principales; implementación de la aplicación y catálogo pendiente.  
 **Base existente:** Windows Bootstrap PowerShell v0.5.3.  
 **Primer caso de uso:** Lenovo ThinkPad T490.
 
-## 1. Propósito
+## Propósito
 
-Capturar y reconstruir un entorno Windows por equipo y fecha, con una aplicación interactiva descargable, respaldos privados verificables y módulos de instalación reutilizables.
+Capturar y reconstruir un entorno Windows por equipo y fecha, con una consola interactiva independiente, respaldos privados verificables y módulos PowerShell reutilizables.
 
-## 2. Decisiones aprobadas
+## Decisiones aprobadas
 
-- Una sola base de código: repositorio `windows-bootstrap`.
-- Interfaz: consola interactiva C#/.NET, distribuida como ejecutable Windows independiente.
-- Copias: directorio versionado con `manifest.json` y exportación ZIP.
-- Perfiles separados para ThinkPad, ThinkCentre y SteamPC; paquetes compartidos cuando corresponda.
-- GitHub: código, esquemas, perfiles no sensibles, catálogo sin secretos y ejecutables mediante Releases.
-- OneDrive DOM: respaldos privados; ruta ya acordada `C:\mnt\oneDrive\DOM\Backups\PowerShellProfile` para el trabajo existente. La migración a una raíz más general requiere una decisión explícita.
-- No formatear el ThinkPad hasta validar la recuperación completa.
-- No almacenar contraseñas, tokens ni claves privadas en GitHub.
+- Un único repositorio público `windows-bootstrap`, con `app/WindowsBootstrap/` para C#/.NET.
+- Respaldo como directorio versionado con `manifest.json` y exportación ZIP.
+- Perfiles separados para ThinkPad, ThinkCentre y SteamPC, reutilizando los manifiestos `packages/`.
+- GitHub: código, Releases y **catálogo de descubrimiento cifrado**, accesible antes de configurar OneDrive.
+- OneDrive DOM: respaldos privados en `C:\mnt\oneDrive\DOM\Backups\WindowsBootstrap` como ubicación habitual, pero la restauración no presupone esa ruta local.
+- Dashlane: custodia manual de la contraseña de recuperación; sin integración API.
+- OpenBao: explícitamente fuera de alcance.
+- Ante conflicto: verificar hashes, respaldar destino y pedir confirmación antes de sustituir.
+- No formatear el ThinkPad hasta validar recuperación integral.
 
-## 3. Componentes y responsabilidades
+## Componentes
 
 | Componente | Responsabilidad | Estado |
 |---|---|---|
-| `app/WindowsBootstrap/` | Menús, selección de máquina/respaldo, progreso y reanudación | Por desarrollar |
-| `bootstrap.ps1` | Orquestar instalación por categorías y módulos | Existente v0.5.3 |
-| `scripts/` | Detección, instalación, respaldo y restauración | Parcialmente existente |
-| `packages/` | Manifiestos WinGet compartidos | Existente; cambios de etapa 6 |
-| `machines/` | Declarar paquetes, ajustes y exclusiones por equipo | Por definir |
-| `profiles/`, `config/`, `drivers/` | Plantillas y perfiles específicos | Existente |
-| `schemas/` | Validación formal de contratos JSON | Por definir |
-| `docs/` | Contratos, procedimientos y decisiones | En elaboración |
-| OneDrive | Almacenar respaldos y ZIP privados | En uso |
-| GitHub | Distribuir versiones de aplicación y código | En uso |
+| `app/WindowsBootstrap/` | Menús, descubrimiento remoto, descifrado, selección y coordinación | Pendiente |
+| `bootstrap.ps1` | Orquestación PowerShell existente | v0.5.3 |
+| `scripts/` | Instalación, diagnóstico, respaldo y restauración | Parcial |
+| `packages/` | Manifiestos compartidos de aplicaciones | Existente |
+| `machines/` | Selecciones y exclusiones por equipo | Pendiente |
+| `profiles/`, `config/`, `drivers/` | Configuraciones y perfiles existentes | Existente |
+| `schemas/` | Contratos de máquinas, respaldos, catálogo y estado | Pendiente |
+| OneDrive DOM | Snapshots privados y catálogo local | Destino aprobado |
+| GitHub público | Distribución y catálogo remoto cifrado | Catálogo pendiente |
+| Dashlane | Custodia de clave consultada por usuario | Aprobado |
 
-## 4. Principios
+## Principios
 
-1. La app es la interfaz; PowerShell sigue siendo el motor. No duplicar la lógica existente.
-2. Simulación o previsualización antes de modificar el equipo.
-3. El respaldo es inmutable: no sobrescribir una captura previa.
-4. Restauración reproducible: cada respaldo fija su selección de paquetes y versiones de esquema.
-5. Operaciones reanudables después de errores y reinicios; registrar estado separado del respaldo inmutable.
-6. El catálogo remoto es auxiliar; un ZIP debe poder recuperarse sin GitHub.
-7. Las operaciones manuales (autenticación, licencias, OneDrive, drivers) son pasos explícitos, no fallos silenciosos.
-8. Comprobar hashes y estructura antes de restaurar; no ejecutar scripts incluidos en ZIP no confiables.
+1. La consola C# coordina; PowerShell conserva la lógica de instalación.
+2. Previsualizar antes de modificar el equipo.
+3. Snapshots inmutables con hashes y formato versionado.
+4. Separar estado de ejecución reanudable del snapshot inmutable.
+5. Un respaldo debe preservar las decisiones de paquetes de su fecha.
+6. GitHub permite descubrir respaldos sin OneDrive; no garantiza acceso a su contenido.
+7. ZIP permite recuperación alternativa sin catálogo remoto.
+8. No publicar información personal identificable, contraseñas, tokens ni claves en GitHub.
+9. Las autenticaciones, licencias, controladores y reinicios se presentan como pasos explícitos.
+10. Validar contenido importado y no ejecutar scripts no confiables de respaldos externos.
 
-## 5. Flujo de alto nivel
+## Flujos
 
-**Respaldo:** detectar equipo → elegir perfil → inventariar → capturar configuraciones permitidas → calcular hashes → crear manifest → guardar snapshot → exportar ZIP opcional → comprobar sincronización por separado → publicar solo metadatos seguros si se autoriza.
+**Respaldar:** identificar equipo → capturar inventario y configuraciones permitidas → crear snapshot en OneDrive DOM → verificar hashes → actualizar catálogo local → cifrar catálogo → publicar en GitHub con autorización segura. La publicación puede quedar pendiente sin invalidar el snapshot.
 
-**Restauración:** descargar EXE → elegir equipo y snapshot/ZIP → verificar integridad y compatibilidad → mostrar plan → instalar prerrequisitos → instalar paquetes → preparar cuentas y rutas → restaurar configuraciones → reanudar tras reinicios → validar experiencia final.
+**Restaurar:** descargar EXE → consultar GitHub → solicitar clave custodiada en Dashlane → descifrar catálogo → seleccionar equipo y respaldo → configurar acceso a OneDrive o abrir ZIP → verificar → presentar plan → ejecutar y reanudar → validar resultado.
 
-## 6. Estado real y riesgos conocidos
+## Estado real y límites
 
-- `setup-terminal.ps1` necesita que existan `settings.json` y el perfil pwsh; la primera ejecución limpia aún requiere solución.
-- `setup-onedrive.ps1` valida y prepara rutas, pero no inicia sesión ni mueve datos; la dependencia deliberada de OneDrive para restaurar PowerShell/ColorScripts permanece.
-- `setup-powershell.ps1` respalda sustituciones en `%LOCALAPPDATA%`, distinto de la copia de desarrollo en OneDrive DOM.
-- `backup-development.ps1` conserva configuraciones y hashes, pero aún no constituye el formato universal de snapshot.
-- No hay todavía un motor de reanudación, un catálogo operativo ni un EXE publicado.
-- El respaldo de archivos personales queda fuera de alcance por decisión del usuario; Trilium sincroniza con un servidor en Kubernetes; VMware y MobaXterm Professional son manuales.
+- La aplicación C# y el catálogo remoto aún no están implementados.
+- `backup-development.ps1` no es todavía un snapshot universal.
+- `setup-terminal.ps1` puede requerir inicialización previa de Windows Terminal y perfil PowerShell 7.
+- OneDrive puede instalarse en una ruta distinta a `C:\mnt` después del formateo; se debe localizar o seleccionar la carpeta, no asumirla.
+- No se respaldan archivos personales generales; ciertas licencias e instalaciones requieren intervención manual.
+- Cifrar el catálogo no cifra automáticamente los ZIP privados.
+- Están pendientes: contrato criptográfico, autorización de publicación GitHub, rotación de claves, autenticidad/antirretroceso, política de ZIP, manejo de reinicios y validación final.
 
-## 7. Límites y decisiones abiertas
+## Referencias de diseño
 
-- Ubicación definitiva de snapshots generales sin alterar la ruta histórica PowerShellProfile.
-- Cómo actualizar el índice GitHub: autenticación opcional, permisos y operación offline.
-- Política de secretos y cifrado de ZIP privados.
-- Versionado exacto de paquetes y tratamiento de software discontinuado.
-- Primer arranque de Windows Terminal, reinicios y retorno a la app.
-- Políticas de conflicto al restaurar archivos existentes.
+- `docs/security-and-key-recovery.md`: decisiones de seguridad, custodio y flujos de descubrimiento.
+- `docs/user-experience.md`: interacción del usuario.
+- `docs/data-dictionary.md`: entidades y campos.
+- `docs/backup-format.md`: formato de snapshot.
+- `docs/recovery-workflow.md`: secuencia de recuperación.
+- `docs/acceptance-criteria.md`: validación del producto.
 
-## 8. Regla de desarrollo
+## Regla de desarrollo
 
-Primero aprobar UX, diccionario y esquemas; después implementar la app y adaptar módulos; finalmente una prueba integral de recuperación en entorno controlado.
+Primero cerrar documentación y contratos JSON; después desarrollar C# e integrar módulos existentes; finalmente probar una restauración integral controlada antes de formatear.
