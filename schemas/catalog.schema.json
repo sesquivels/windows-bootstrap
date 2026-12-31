@@ -1,25 +1,78 @@
 {
-  "$schema": "https://<scrubbed-url-domain>/draft/2020-12/schema",
-  "$id": "https://<scrubbed-url-domain>/sesquivels/windows-bootstrap/blob/main/schemas/catalog.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Windows Bootstrap Decrypted BackupCatalog",
   "description": "Private logical catalog AFTER decryption. Never publish this JSON in a public repository; only an authenticated encrypted envelope may be public. Envelope contract is pending.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["catalogVersion", "entries"],
+  "required": [
+    "catalogVersion",
+    "entries"
+  ],
   "properties": {
-    "catalogVersion": {"const": "1.0"},
-    "entries": {"type": "array", "items": {"$ref": "#/$defs/entry"}}
+    "catalogVersion": {
+      "const": "1.0"
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entry"
+      }
+    }
   },
   "$defs": {
-    "entry": {"type": "object", "additionalProperties": false, "required": ["backupId", "machineId", "createdAtUtc", "schemaVersion", "toolVersion", "availability", "integrityStatus"], "properties": {
-      "backupId": {"type": "string", "minLength": 1},
-      "machineId": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
-      "createdAtUtc": {"type": "string", "format": "date-time"},
-      "schemaVersion": {"type": "string", "minLength": 1},
-      "toolVersion": {"type": "string", "minLength": 1},
-      "availability": {"enum": ["Local", "SyncedConfirmed", "Unavailable", "Unknown"]},
-      "integrityStatus": {"enum": ["Unknown", "Verified", "Failed"]},
-      "storageReference": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+$"}
-    }}
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backupId",
+        "machineId",
+        "createdAtUtc",
+        "schemaVersion",
+        "toolVersion",
+        "availability",
+        "integrityStatus"
+      ],
+      "properties": {
+        "backupId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "machineId": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "createdAtUtc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "schemaVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "toolVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "availability": {
+          "enum": [
+            "Local",
+            "SyncedConfirmed",
+            "Unavailable",
+            "Unknown"
+          ]
+        },
+        "integrityStatus": {
+          "enum": [
+            "Unknown",
+            "Verified",
+            "Failed"
+          ]
+        },
+        "storageReference": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        }
+      }
+    }
   }
 }

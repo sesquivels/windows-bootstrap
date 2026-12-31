@@ -1,20 +1,72 @@
 {
-  "$schema": "https://<scrubbed-url-domain>/draft/2020-12/schema",
-  "$id": "https://<scrubbed-url-domain>/sesquivels/windows-bootstrap/blob/main/schemas/recovery-state.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Windows Bootstrap RecoveryRun",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "runId", "backupId", "machineId", "startedAtUtc", "updatedAtUtc", "currentStage", "stageStatuses", "pendingReboot"],
+  "required": [
+    "schemaVersion",
+    "runId",
+    "backupId",
+    "machineId",
+    "startedAtUtc",
+    "updatedAtUtc",
+    "currentStage",
+    "stageStatuses",
+    "pendingReboot"
+  ],
   "properties": {
-    "schemaVersion": {"const": "1.0"},
-    "runId": {"type": "string", "minLength": 1},
-    "backupId": {"type": "string", "minLength": 1},
-    "machineId": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
-    "startedAtUtc": {"type": "string", "format": "date-time"},
-    "updatedAtUtc": {"type": "string", "format": "date-time"},
-    "currentStage": {"type": "string", "minLength": 1},
-    "stageStatuses": {"type": "object", "propertyNames": {"pattern": "^[a-zA-Z0-9_-]+$"}, "additionalProperties": {"enum": ["Pending", "Running", "Completed", "Attention", "Skipped", "Failed", "RebootRequired"]}},
-    "pendingReboot": {"type": "boolean"},
-    "lastError": {"type": ["string", "null"]}
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "backupId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "machineId": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "startedAtUtc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAtUtc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "currentStage": {
+      "type": "string",
+      "minLength": 1
+    },
+    "stageStatuses": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-zA-Z0-9_-]+$"
+      },
+      "additionalProperties": {
+        "enum": [
+          "Pending",
+          "Running",
+          "Completed",
+          "Attention",
+          "Skipped",
+          "Failed",
+          "RebootRequired"
+        ]
+      }
+    },
+    "pendingReboot": {
+      "type": "boolean"
+    },
+    "lastError": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
   }
 }
