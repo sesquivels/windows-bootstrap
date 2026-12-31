@@ -2,26 +2,23 @@
 
 <#
 .SYNOPSIS
-    Windows Bootstrap - PowerShell Profile Setup v0.4
+    Windows Bootstrap - PowerShell Profile Setup v0.5.3
 
 .DESCRIPTION
-    Installs a reusable PowerShell 7 profile template.
-
-    Compatible with Windows PowerShell 5.1 and PowerShell 7.
+    Restores PowerShell 7 profile and Oh My Posh theme.
 
     Simulation by default.
     Installation requires -Install and confirmation.
+    TestMode uses isolated directories.
 
-    TestMode uses an isolated directory under TEMP.
-
-    Existing profiles are backed up and verified before
-    replacement.
+    Compatible with PowerShell 5.1 and 7.
 #>
 
 [CmdletBinding()]
 param(
     [switch]$Install,
-    [switch]$TestMode
+    [switch]$TestMode,
+    [string]$TestRoot
 )
 
 Set-StrictMode -Version Latest
@@ -32,26 +29,37 @@ $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $TemplatePath = Join-Path $ProjectRoot `
     "profiles\Microsoft.PowerShell_profile.ps1"
 
-$ProductionBackupRoot = "C:\mnt\oneDrive\DOM\Backups\PowerShellProfile"
+$ThemeSelectionTemplate = Join-Path $ProjectRoot `
+    "profiles\ohmyposh-theme.txt"
 
-function Write-Section {
-    param([string]$Title)
+$ThemeFilesRoot = Join-Path $ProjectRoot `
+    "profiles\themes"
 
-    Write-Host ""
-    Write-Host "==============================================" -ForegroundColor Cyan
-    Write-Host " $Title" -ForegroundColor Cyan
-    Write-Host "==============================================" -ForegroundColor Cyan
+$ProductionBackupRoot = Join-Path $env:LOCALAPPDATA `
+    "WindowsBootstrap\Backups\PowerShellProfile"
+
+$ProductionThemeSelection = Join-Path $env:LOCALAPPDATA `
+    "WindowsBootstrap\ohmyposh-theme.txt"
+
+$ProductionThemesRoot = Join-Path $env:LOCALAPPDATA `
+    "Programs\oh-my-posh\themes"
+
+
+function Get-FileHashValue {
+    param([string]$Path)
+
+    return (Get-FileHash `
+        -LiteralPath $Path `
+        -Algorithm SHA256 `
+        -ErrorAction Stop).Hash
 }
+
 
 function Get-PowerShell7ProfilePath {
 
-    $Pwsh = Get-Command pwsh.exe -ErrorAction SilentlyContinue
+    $Pwsh = Get-Command pwsh.exe -ErrorAction Stop
 
-    if (-not $Pwsh) {
-        throw "PowerShell 7 was not found."
-    }
-
-    $ProfilePath = & $Pwsh.Source `
+    $Result = & $Pwsh.Source `
         -NoProfile `
         -NonInteractive `
         -Command '$PROFILE.CurrentUserCurrentHost'
@@ -60,12 +68,15 @@ function Get-PowerShell7ProfilePath {
         throw "Unable to resolve PowerShell 7 profile path."
     }
 
-    if ([string]::IsNullOrWhiteSpace($ProfilePath)) {
+    $Path = ([string]$Result).Trim()
+
+    if ([string]::IsNullOrWhiteSpace($Path)) {
         throw "PowerShell 7 returned an empty profile path."
     }
 
-    return $ProfilePath.Trim()
+    return $Path
 }
+
 
 function Test-ProfileSyntax {
     param([string]$Path)
@@ -82,78 +93,137 @@ function Test-ProfileSyntax {
     if ($ParseErrors.Count -gt 0) {
         throw "Profile template contains syntax errors."
     }
-
-    Write-Host "[OK] Template syntax valid" -ForegroundColor Green
 }
 
-function Get-FileHashValue {
-    param([string]$Path)
-
-    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
-}
 
 try {
 
-    Write-Section "Windows Bootstrap - PowerShell Profile v0.4"
+    Write-Host "=== Windows Bootstrap - PowerShell v0.5.3 ==="
 
-    if (-not (Test-Path -LiteralPath $TemplatePath -PathType Leaf)) {
-        throw "Profile template not found: $TemplatePath"
+    # --------------------------------------------------------
+    # Validate all source files
+    # --------------------------------------------------------
+
+    foreach ($Path in @($TemplatePath, $ThemeSelectionTemplate)) {
+
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+            throw "Required source missing: $Path"
+        }
     }
 
     Test-ProfileSyntax -Path $TemplatePath
 
+    $ThemeName = (
+        Get-Content -LiteralPath $ThemeSelectionTemplate -Raw
+    ).Trim()
+
+    if ($ThemeName -notmatch '^[a-zA-Z0-9_-]+$') {
+        throw "Invalid Oh My Posh theme name."
+    }
+
+    $ThemeFileName = "$ThemeName.omp.json"
+    $ThemeTemplate = Join-Path $ThemeFilesRoot $ThemeFileName
+
+    if (-not (Test-Path -LiteralPath $ThemeTemplate -PathType Leaf)) {
+        throw "Theme JSON missing: $ThemeTemplate"
+    }
+
+    $ThemeJson = Get-Content -LiteralPath $ThemeTemplate -Raw |
+        ConvertFrom-Json -ErrorAction Stop
+
+    if ($null -eq $ThemeJson) {
+        throw "Theme JSON is empty."
+    }
+
+    Write-Host "[OK] Source files validated." -ForegroundColor Green
+    Write-Host "Theme: $ThemeName"
+
     # --------------------------------------------------------
-    # Resolve target and backup paths
+    # Resolve destinations
     # --------------------------------------------------------
 
     if ($TestMode) {
 
-        $TestRoot = Join-Path $env:TEMP "WindowsBootstrap-ProfileTest"
+        if ([string]::IsNullOrWhiteSpace($TestRoot)) {
+            $TestRoot = Join-Path $env:TEMP `
+                "WindowsBootstrap-ProfileIntegrationTest"
+        }
 
-        $TargetPath = Join-Path $TestRoot `
+        $TargetProfile = Join-Path $TestRoot `
             "Microsoft.PowerShell_profile.ps1"
+
+        $TargetSelection = Join-Path $TestRoot `
+            "Config\ohmyposh-theme.txt"
+
+        $TargetTheme = Join-Path $TestRoot `
+            "Themes\$ThemeFileName"
 
         $BackupRoot = Join-Path $TestRoot "Backups"
 
-        Write-Host "[TEST MODE] Using isolated profile path." `
-            -ForegroundColor Yellow
+        Write-Host "[TEST MODE] $TestRoot" -ForegroundColor Yellow
     }
     else {
 
-        $TargetPath = Get-PowerShell7ProfilePath
+        $TargetProfile = Get-PowerShell7ProfilePath
+        $TargetSelection = $ProductionThemeSelection
+        $TargetTheme = Join-Path $ProductionThemesRoot $ThemeFileName
         $BackupRoot = $ProductionBackupRoot
     }
 
-    Write-Host "Template : $TemplatePath"
-    Write-Host "Target   : $TargetPath"
-    Write-Host "Backup   : $BackupRoot"
-
     # --------------------------------------------------------
-    # Detect current profile
+    # Build restoration plan
     # --------------------------------------------------------
 
-    Write-Section "Profile Detection"
+    $Items = @(
+        [PSCustomObject]@{
+            Name = "PowerShell Profile"
+            Source = $TemplatePath
+            Target = $TargetProfile
+        },
+        [PSCustomObject]@{
+            Name = "Theme Selection"
+            Source = $ThemeSelectionTemplate
+            Target = $TargetSelection
+        },
+        [PSCustomObject]@{
+            Name = "Theme JSON"
+            Source = $ThemeTemplate
+            Target = $TargetTheme
+        }
+    )
 
-    $TargetExists = Test-Path -LiteralPath $TargetPath -PathType Leaf
+    $Pending = @()
 
-    if ($TargetExists) {
+    foreach ($Item in $Items) {
 
-        Write-Host "[EXISTS] PowerShell 7 profile" -ForegroundColor Green
+        $SourceHash = Get-FileHashValue -Path $Item.Source
 
-        $TemplateHash = Get-FileHashValue -Path $TemplatePath
-        $TargetHash = Get-FileHashValue -Path $TargetPath
+        $Exists = Test-Path -LiteralPath $Item.Target -PathType Leaf
 
-        if ($TemplateHash -eq $TargetHash) {
-            Write-Host "[OK] Profile already matches template." `
-                -ForegroundColor Green
-            exit 0
+        $Matches = $false
+
+        if ($Exists) {
+            $TargetHash = Get-FileHashValue -Path $Item.Target
+            $Matches = ($SourceHash -eq $TargetHash)
         }
 
-        Write-Host "[DIFFERENT] Existing profile differs from template." `
-            -ForegroundColor Yellow
+        if ($Matches) {
+            Write-Host "[OK] $($Item.Name) already matches."
+        }
+        else {
+            Write-Host "[ATTENTION] $($Item.Name) requires restoration." `
+                -ForegroundColor Yellow
+
+            $Pending += $Item
+        }
     }
-    else {
-        Write-Host "[MISSING] PowerShell 7 profile" -ForegroundColor Yellow
+
+    if ($Pending.Count -eq 0) {
+
+        Write-Host "[OK] All components validated." `
+            -ForegroundColor Green
+
+        exit 0
     }
 
     # --------------------------------------------------------
@@ -162,23 +232,14 @@ try {
 
     if (-not $Install) {
 
-        Write-Section "Simulation"
-
-        if ($TargetExists) {
-            Write-Host "[PLAN] Back up existing profile."
-            Write-Host "[PLAN] Verify backup SHA256."
-            Write-Host "[PLAN] Replace profile with template."
-        }
-        else {
-            Write-Host "[PLAN] Create profile directory if necessary."
-            Write-Host "[PLAN] Install profile template."
-        }
-
-        Write-Host "[PLAN] Verify installed profile SHA256."
-
         Write-Host ""
-        Write-Host "No changes were made." -ForegroundColor Green
+        Write-Host "Restoration plan:"
 
+        foreach ($Item in $Pending) {
+            Write-Host "[PLAN] Restore $($Item.Name)"
+        }
+
+        Write-Host "No changes made."
         exit 0
     }
 
@@ -186,16 +247,7 @@ try {
     # Confirmation
     # --------------------------------------------------------
 
-    Write-Section "Installation Confirmation"
-
-    Write-Host "Target: $TargetPath"
-
-    if ($TargetExists) {
-        Write-Host "An existing profile will be replaced." `
-            -ForegroundColor Yellow
-    }
-
-    $Answer = Read-Host "Install PowerShell profile template? [S/N]"
+    $Answer = Read-Host "Restore PowerShell configuration? [S/N]"
 
     if ($Answer -notmatch '^[Ss]$') {
         Write-Host "Installation cancelled."
@@ -203,90 +255,104 @@ try {
     }
 
     # --------------------------------------------------------
-    # Prepare target directory
+    # Back up all existing files before modifications
     # --------------------------------------------------------
 
-    $TargetDirectory = Split-Path -Parent $TargetPath
+    $ExistingItems = @(
+        $Pending | Where-Object {
+            Test-Path -LiteralPath $_.Target -PathType Leaf
+        }
+    )
 
-    if (-not (Test-Path -LiteralPath $TargetDirectory -PathType Container)) {
+    if ($ExistingItems.Count -gt 0) {
 
         New-Item -ItemType Directory `
-            -Path $TargetDirectory `
-            -Force | Out-Null
+            -Path $BackupRoot `
+            -Force `
+            -ErrorAction Stop | Out-Null
+
+        foreach ($Item in $ExistingItems) {
+
+            $BackupName = "{0}-{1}-{2}.bak" -f `
+                ($Item.Name -replace '\s+', '-'), `
+                (Get-Date -Format "yyyyMMdd-HHmmss"), `
+                ([guid]::NewGuid().ToString("N"))
+
+            $BackupPath = Join-Path $BackupRoot $BackupName
+
+            $OriginalHash = Get-FileHashValue -Path $Item.Target
+
+            Copy-Item -LiteralPath $Item.Target `
+                -Destination $BackupPath `
+                -ErrorAction Stop
+
+            $BackupHash = Get-FileHashValue -Path $BackupPath
+
+            if ($OriginalHash -ne $BackupHash) {
+                throw "Backup verification failed: $($Item.Name)"
+            }
+
+            Write-Host "[OK] Backup verified: $($Item.Name)" `
+                -ForegroundColor Green
+        }
     }
 
     # --------------------------------------------------------
-    # Backup existing profile
+    # Install pending components
     # --------------------------------------------------------
 
-    if ($TargetExists) {
+    foreach ($Item in $Pending) {
 
-        Write-Section "Profile Backup"
+        $TargetDirectory = Split-Path -Parent $Item.Target
 
-        if (-not (Test-Path -LiteralPath $BackupRoot -PathType Container)) {
+        if (-not (Test-Path -LiteralPath $TargetDirectory)) {
 
-            if ($TestMode) {
-
-                New-Item -ItemType Directory `
-                    -Path $BackupRoot `
-                    -Force | Out-Null
-            }
-            else {
-                throw "Backup directory not found: $BackupRoot"
-            }
+            New-Item -ItemType Directory `
+                -Path $TargetDirectory `
+                -Force `
+                -ErrorAction Stop | Out-Null
         }
 
-        $Timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
-
-        $BackupName = "Microsoft.PowerShell_profile-$Timestamp-$([guid]::NewGuid().ToString('N')).ps1"
-
-        $BackupPath = Join-Path $BackupRoot $BackupName
-
-        $OriginalHash = Get-FileHashValue -Path $TargetPath
-
-        Copy-Item -LiteralPath $TargetPath `
-            -Destination $BackupPath `
+        Copy-Item -LiteralPath $Item.Source `
+            -Destination $Item.Target `
+            -Force `
             -ErrorAction Stop
 
-        $BackupHash = Get-FileHashValue -Path $BackupPath
+        $SourceHash = Get-FileHashValue -Path $Item.Source
+        $TargetHash = Get-FileHashValue -Path $Item.Target
 
-        if ($OriginalHash -ne $BackupHash) {
-            throw "Backup verification failed. Profile will not be replaced."
+        if ($SourceHash -ne $TargetHash) {
+            throw "Installation verification failed: $($Item.Name)"
         }
 
-        Write-Host "[OK] Backup created and verified" `
+        Write-Host "[OK] Installed: $($Item.Name)" `
             -ForegroundColor Green
-
-        Write-Host "Backup: $BackupPath"
     }
 
     # --------------------------------------------------------
-    # Install profile template
+    # Final validation
     # --------------------------------------------------------
 
-    Write-Section "Profile Installation"
+    foreach ($Item in $Items) {
 
-    Copy-Item -LiteralPath $TemplatePath `
-        -Destination $TargetPath `
-        -Force `
-        -ErrorAction Stop
+        if (-not (Test-Path -LiteralPath $Item.Target -PathType Leaf)) {
+            throw "Final validation failed: $($Item.Name)"
+        }
 
-    $InstalledHash = Get-FileHashValue -Path $TargetPath
-    $TemplateHash = Get-FileHashValue -Path $TemplatePath
+        if ((Get-FileHashValue -Path $Item.Source) -ne
+            (Get-FileHashValue -Path $Item.Target)) {
 
-    if ($InstalledHash -ne $TemplateHash) {
-        throw "Installed profile hash does not match template."
+            throw "Final SHA256 mismatch: $($Item.Name)"
+        }
     }
 
-    Write-Host "[OK] PowerShell 7 profile installed." `
+    Write-Host "[OK] PowerShell configuration restored and validated." `
         -ForegroundColor Green
-
-    Write-Host "Target: $TargetPath"
 }
 catch {
 
-    Write-Host ""
-    Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "[ERROR] $($_.Exception.Message)" `
+        -ForegroundColor Red
 
     exit 1
 }

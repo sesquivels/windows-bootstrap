@@ -2,7 +2,7 @@
 
 <#
 .SYNOPSIS
-    Windows Bootstrap v0.5.2
+    Windows Bootstrap v0.5.3
 
 .DESCRIPTION
     Modular Windows 11 workstation bootstrap.
@@ -48,7 +48,13 @@ param(
     )]
     [string]$Profile = "Essential",
 
-    [switch]$Install
+    [switch]$Install,
+
+    [switch]$TestFonts,
+
+    [switch]$TestTerminal,
+
+    [string]$TestRoot
 )
 
 Set-StrictMode -Version Latest
@@ -58,7 +64,7 @@ $ErrorActionPreference = "Stop"
 # CONFIGURATION
 # ============================================================
 
-$BootstrapVersion = "0.5.2"
+$BootstrapVersion = "0.5.3"
 $ProjectRoot = $PSScriptRoot
 
 $ManifestNames = @{
@@ -74,6 +80,9 @@ $AuthorizedRebootFingerprints = @{}
 $WindowsUpdateScript = Join-Path $ProjectRoot `
     "scripts\test-windows-update.ps1"
 
+$PendingRebootScript = Join-Path $ProjectRoot `
+    "scripts\test-pending-reboot.ps1"
+
 $DriverScript = Join-Path $ProjectRoot `
     "scripts\setup-drivers.ps1"
 
@@ -88,6 +97,15 @@ $ColorScriptsScript = Join-Path $ProjectRoot `
 
 $PowerShellScript = Join-Path $ProjectRoot `
     "scripts\setup-powershell.ps1"
+
+$FontsScript = Join-Path $ProjectRoot `
+    "scripts\setup-fonts.ps1"
+
+$TerminalScript = Join-Path $ProjectRoot `
+    "scripts\setup-terminal.ps1"
+
+$GetFontsScript = Join-Path $ProjectRoot `
+    "scripts\get-fonts.ps1"
 
 $StageResults = @()
 
@@ -183,19 +201,6 @@ function Write-Section {
         -ForegroundColor Cyan
 }
 
-function Add-StageResult {
-    param(
-        [string]$Stage,
-        [string]$Status,
-        [string]$Details
-    )
-
-    $script:StageResults += [PSCustomObject]@{
-        Stage = $Stage
-        Status = $Status
-        Details = $Details
-    }
-}
 
 # ============================================================
 # ENVIRONMENT VALIDATION
@@ -951,6 +956,245 @@ function Invoke-GoogleDriveStage {
 }
 
 # ============================================================
+# FONT CONFIGURATION
+# ============================================================
+
+function Invoke-FontsStage {
+
+    Write-Section "Font Configuration"
+
+    if (-not (Test-Path -LiteralPath $FontsScript -PathType Leaf)) {
+
+        Add-StageResult `
+            -Stage "Fonts" `
+            -Status "Failed" `
+            -Details "Font setup script missing"
+
+        throw "Font setup script not found: $FontsScript"
+    }
+
+    # Initial read-only validation
+    & $FontsScript
+    $FontsExitCode = $LASTEXITCODE
+
+    if ($FontsExitCode -eq 0) {
+
+        Add-StageResult `
+            -Stage "Fonts" `
+            -Status "Validated" `
+            -Details "MesloLGL Nerd Font Mono already installed"
+
+        Write-Host "[OK] Fonts already validated." `
+            -ForegroundColor Green
+
+        return
+    }
+
+    if ($FontsExitCode -ne 2) {
+
+        Add-StageResult `
+            -Stage "Fonts" `
+            -Status "Failed" `
+            -Details "Font validation failed: $FontsExitCode"
+
+        throw "Font validation failed: $FontsExitCode"
+    }
+
+    # Missing fonts in simulation mode
+    if (-not $Install) {
+
+        Add-StageResult `
+            -Stage "Fonts" `
+            -Status "Attention" `
+            -Details "Font installation required"
+
+        Write-Host "[ATTENTION] Fonts require installation." `
+            -ForegroundColor Yellow
+
+        return
+    }
+
+    # Installation explicitly requested
+    if (-not (Test-Path -LiteralPath $GetFontsScript -PathType Leaf)) {
+
+        Add-StageResult `
+            -Stage "Fonts" `
+            -Status "Failed" `
+            -Details "Font acquisition script missing"
+
+        throw "Font acquisition script not found: $GetFontsScript"
+    }
+
+    Write-Host "Acquiring verified Nerd Fonts package..."
+
+    & $GetFontsScript -Download
+    $AcquireExitCode = $LASTEXITCODE
+
+    if ($AcquireExitCode -ne 0) {
+
+        Add-StageResult `
+            -Stage "Fonts" `
+            -Status "Failed" `
+            -Details "Font acquisition failed: $AcquireExitCode"
+
+        throw "Font acquisition failed: $AcquireExitCode"
+    }
+
+    $SourceDirectory = Join-Path `
+        $env:LOCALAPPDATA `
+        "WindowsBootstrap\Cache\Fonts\Meslo-v3.5.1"
+
+    if (-not (Test-Path -LiteralPath $SourceDirectory -PathType Container)) {
+
+        throw "Verified font source directory missing: $SourceDirectory"
+    }
+
+    Write-Host "Starting assisted font installation..."
+
+    & $FontsScript `
+        -Install `
+        -SourceDirectory $SourceDirectory
+
+    $InstallExitCode = $LASTEXITCODE
+
+    if ($InstallExitCode -ne 0) {
+
+        Add-StageResult `
+            -Stage "Fonts" `
+            -Status "Failed" `
+            -Details "Font installation failed: $InstallExitCode"
+
+        throw "Font installation failed: $InstallExitCode"
+    }
+
+    # Repeat & Validate
+    Write-Host "Revalidating installed fonts..."
+
+    & $FontsScript
+    $ValidateExitCode = $LASTEXITCODE
+
+    if ($ValidateExitCode -ne 0) {
+
+        Add-StageResult `
+            -Stage "Fonts" `
+            -Status "Failed" `
+            -Details "Post-install validation failed: $ValidateExitCode"
+
+        throw "Post-install validation failed: $ValidateExitCode"
+    }
+
+    Add-StageResult `
+        -Stage "Fonts" `
+        -Status "Validated" `
+        -Details "Font installation completed and verified"
+
+    Write-Host "[OK] Font installation validated." `
+        -ForegroundColor Green
+}
+
+# ============================================================
+# WINDOWS TERMINAL CONFIGURATION
+# ============================================================
+
+function Invoke-TerminalStage {
+
+    Write-Section "Windows Terminal Configuration"
+
+    if (-not (Test-Path -LiteralPath $TerminalScript -PathType Leaf)) {
+
+        Add-StageResult `
+            -Stage "Windows Terminal" `
+            -Status "Failed" `
+            -Details "Terminal setup script missing"
+
+        throw "Terminal setup script not found: $TerminalScript"
+    }
+
+    # Initial read-only validation
+    Write-Host "Validating Windows Terminal configuration..."
+
+    & $TerminalScript
+    $TerminalExitCode = $LASTEXITCODE
+
+    if ($TerminalExitCode -eq 0) {
+
+        Add-StageResult `
+            -Stage "Windows Terminal" `
+            -Status "Validated" `
+            -Details "Terminal configuration already valid"
+
+        Write-Host "[OK] Windows Terminal already configured." `
+            -ForegroundColor Green
+
+        return
+    }
+
+    if ($TerminalExitCode -ne 2) {
+
+        Add-StageResult `
+            -Stage "Windows Terminal" `
+            -Status "Failed" `
+            -Details "Initial validation failed: $TerminalExitCode"
+
+        throw "Windows Terminal validation failed: $TerminalExitCode"
+    }
+
+    # Missing configuration in simulation mode
+    if (-not $Install) {
+
+        Add-StageResult `
+            -Stage "Windows Terminal" `
+            -Status "Attention" `
+            -Details "Terminal configuration required"
+
+        Write-Host "[ATTENTION] Windows Terminal requires configuration." `
+            -ForegroundColor Yellow
+
+        return
+    }
+
+    # Installation explicitly requested
+    Write-Host "Starting assisted Windows Terminal configuration..."
+
+    & $TerminalScript -Install
+    $InstallExitCode = $LASTEXITCODE
+
+    if ($InstallExitCode -ne 0) {
+
+        Add-StageResult `
+            -Stage "Windows Terminal" `
+            -Status "Failed" `
+            -Details "Terminal installation failed: $InstallExitCode"
+
+        throw "Windows Terminal installation failed: $InstallExitCode"
+    }
+
+    # Repeat & Validate
+    Write-Host "Revalidating Windows Terminal configuration..."
+
+    & $TerminalScript
+    $ValidateExitCode = $LASTEXITCODE
+
+    if ($ValidateExitCode -ne 0) {
+
+        Add-StageResult `
+            -Stage "Windows Terminal" `
+            -Status "Failed" `
+            -Details "Post-install validation failed: $ValidateExitCode"
+
+        throw "Windows Terminal post-install validation failed: $ValidateExitCode"
+    }
+
+    Add-StageResult `
+        -Stage "Windows Terminal" `
+        -Status "Validated" `
+        -Details "Terminal configuration installed and verified"
+
+    Write-Host "[OK] Windows Terminal configuration validated." `
+        -ForegroundColor Green
+}
+
+# ============================================================
 # PS-COLORSCRIPTS
 # ============================================================
 
@@ -1128,6 +1372,103 @@ function Start-BootstrapLogging {
 # MAIN EXECUTION
 # ============================================================
 
+# ============================================================
+# ISOLATED FONT TEST
+# ============================================================
+
+if ($TestFonts) {
+
+    Write-Host "=== Windows Bootstrap - Isolated Fonts Test ==="
+
+    if (-not $TestRoot) {
+
+        $TestRoot = Join-Path `
+            $env:TEMP `
+            "WindowsBootstrap-FontsIntegrationTest"
+    }
+
+    if (-not (Test-Path -LiteralPath $GetFontsScript -PathType Leaf)) {
+        Write-Host "[ERROR] Font acquisition script missing." `
+            -ForegroundColor Red
+        exit 1
+    }
+
+    if (-not (Test-Path -LiteralPath $FontsScript -PathType Leaf)) {
+        Write-Host "[ERROR] Font setup script missing." `
+            -ForegroundColor Red
+        exit 1
+    }
+
+    # Acquire only when installation was requested.
+    if ($Install) {
+
+        & $GetFontsScript
+        $AcquireExitCode = $LASTEXITCODE
+
+        if ($AcquireExitCode -ne 0) {
+            Write-Host "[ERROR] Font acquisition failed." `
+                -ForegroundColor Red
+            exit 1
+        }
+    }
+
+    $SourceDirectory = Join-Path `
+        $env:LOCALAPPDATA `
+        "WindowsBootstrap\Cache\Fonts\Meslo-v3.5.1"
+
+    $FontArguments = @{
+        TestMode = $true
+        TestRoot = $TestRoot
+    }
+
+    if ($Install) {
+
+        $FontArguments.Install = $true
+        $FontArguments.SourceDirectory = $SourceDirectory
+    }
+
+    & $FontsScript @FontArguments
+
+    exit $LASTEXITCODE
+}
+
+# ============================================================
+# ISOLATED TERMINAL TEST
+# ============================================================
+
+if ($TestTerminal) {
+
+    Write-Host "=== Windows Bootstrap - Isolated Terminal Test ==="
+
+    if (-not $TestRoot) {
+
+        $TestRoot = Join-Path `
+            $env:TEMP `
+            "WindowsBootstrap-TerminalIntegrationTest"
+    }
+
+    if (-not (Test-Path -LiteralPath $TerminalScript -PathType Leaf)) {
+
+        Write-Host "[ERROR] Terminal setup script missing." `
+            -ForegroundColor Red
+
+        exit 1
+    }
+
+    $TerminalArguments = @{
+        TestMode = $true
+        TestRoot = $TestRoot
+    }
+
+    if ($Install) {
+        $TerminalArguments.Install = $true
+    }
+
+    & $TerminalScript @TerminalArguments
+
+    exit $LASTEXITCODE
+}
+
 $TranscriptStarted = $false
 $ExitCode = 0
 
@@ -1244,19 +1585,21 @@ try {
         }
 
         # Stage 6: OneDrive
-
         Invoke-OneDriveStage
 
         # Stage 7: Google Drive
-
         Invoke-GoogleDriveStage
 
-        # Stage 8: PS-ColorScripts
+        # Stage 8: Fonts
+        Invoke-FontsStage
 
+        # Stage 9: Windows Terminal
+        Invoke-TerminalStage
+
+        # Stage 10: PS-ColorScripts
         Invoke-ColorScriptsStage
 
-        # Stage 9: PowerShell 7 profile
-
+        # Stage 11: PowerShell 7 profile
         Invoke-PowerShellStage
     }
 
