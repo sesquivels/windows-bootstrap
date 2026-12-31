@@ -1,5 +1,5 @@
-# HAS-003: validate machine profiles against schema and actual package manifests.
-# PowerShell 7.4+; no installation, no user inventory, no changes to the machine.
+# HAS-003: validate machine profiles and package group references.
+# PowerShell 7.4+; read-only, synthetic negative tests.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $schemaPath = Join-Path $root 'schemas/machine.schema.json'
@@ -7,22 +7,28 @@ $machinesDir = Join-Path $root 'machines'
 $packagesDir = Join-Path $root 'packages'
 $failures = 0
 $tested = 0
+
+function Assert-PackageGroups {
+    param([string[]]$Groups, [string]$PackageDirectory)
+    foreach ($group in $Groups) {
+        $manifestPath = Join-Path $PackageDirectory ($group + '.json')
+        if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw "Missing package group: $group" }
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -ErrorAction Stop
+        $ids = @($manifest.Sources | ForEach-Object { $_.Packages } | ForEach-Object { $_.PackageIdentifier })
+        if ($ids.Count -eq 0) { throw "Package group has no packages: $group" }
+        if (@($ids | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count -gt 0) { throw "Empty package identifier in $group" }
+    }
+}
+
 $profiles = @(Get-ChildItem -LiteralPath $machinesDir -Filter '*.json' -File)
 if ($profiles.Count -eq 0) { Write-Host '[FAIL] No machine profiles'; exit 1 }
 foreach ($file in $profiles) {
     try {
         $json = Get-Content -LiteralPath $file.FullName -Raw
         if (-not (Test-Json -Json $json -SchemaFile $schemaPath -ErrorAction Stop)) { throw 'Schema validation returned false' }
-        $profile = $json | ConvertFrom-Json
+        $profile = $json | ConvertFrom-Json -ErrorAction Stop
         if ($file.BaseName -ne $profile.machineId) { throw 'Filename and machineId differ' }
-        foreach ($group in $profile.packageGroups) {
-            $manifestPath = Join-Path $packagesDir ($group + '.json')
-            if (-not (Test-Path -LiteralPath $manifestPath)) { throw "Missing package group: $group" }
-            $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-            $ids = @($manifest.Sources | ForEach-Object { $_.Packages } | ForEach-Object { $_.PackageIdentifier })
-            if ($ids.Count -eq 0) { throw "Package group has no packages: $group" }
-            if (@($ids | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count -gt 0) { throw "Empty package identifier in $group" }
-        }
+        Assert-PackageGroups -Groups @($profile.packageGroups) -PackageDirectory $packagesDir
         Write-Host "[PASS] $($profile.machineId): schema and package groups" -ForegroundColor Green
         $tested++
     } catch {
@@ -30,20 +36,34 @@ foreach ($file in $profiles) {
         $failures++
     }
 }
-# Negative tests: unknown group and invalid machineId must not be accepted.
+
 try {
-    $known = $profiles[0].FullName | Get-Content -Raw | ConvertFrom-Json
-    $badId = $known | ConvertTo-Json -Depth 20 | ConvertFrom-Json
-    $badId.machineId = 'INVALID ID'
-    $invalidAccepted = Test-Json -Json ($badId | ConvertTo-Json -Depth 20) -SchemaFile $schemaPath -ErrorAction SilentlyContinue
-    if ($invalidAccepted) { throw 'Invalid machineId accepted' }
+    $known = Get-Content -LiteralPath $profiles[0].FullName -Raw | ConvertFrom-Json -ErrorAction Stop
+    $known.machineId = 'INVALID ID'
+    $badJson = ConvertTo-Json -InputObject $known -Depth 20 -Compress
+    $invalidAccepted = Test-Json -Json $badJson -SchemaFile $schemaPath -ErrorAction SilentlyContinue
+    if ($invalidAccepted -ne $false) { throw 'Invalid machineId was not rejected' }
     Write-Host '[PASS] invalid machineId rejected' -ForegroundColor Green
-} catch { Write-Host "[FAIL] negative schema test: $($_.Exception.Message)" -ForegroundColor Red; $failures++ }
+} catch {
+    Write-Host "[FAIL] negative schema test: $($_.Exception.Message)" -ForegroundColor Red
+    $failures++
+}
+
 try {
-    $missing = Join-Path $packagesDir 'group-that-does-not-exist.json'
-    if (Test-Path -LiteralPath $missing) { throw 'Synthetic missing group unexpectedly exists' }
-    Write-Host '[PASS] missing group detection' -ForegroundColor Green
-} catch { Write-Host "[FAIL] missing group test: $($_.Exception.Message)" -ForegroundColor Red; $failures++ }
+    $rejected = $false
+    try {
+        Assert-PackageGroups -Groups @('group-that-does-not-exist') -PackageDirectory $packagesDir
+    } catch {
+        if ($_.Exception.Message -like '*Missing package group:*') { $rejected = $true }
+        else { throw }
+    }
+    if (-not $rejected) { throw 'Unknown package group was not rejected' }
+    Write-Host '[PASS] missing package group rejected' -ForegroundColor Green
+} catch {
+    Write-Host "[FAIL] missing group test: $($_.Exception.Message)" -ForegroundColor Red
+    $failures++
+}
+
 if ($failures -gt 0) { Write-Host "HAS-003: FAILED ($failures failures)"; exit 1 }
 Write-Host "HAS-003: PASS ($tested machine profile(s), 2 negative checks)" -ForegroundColor Green
 exit 0
