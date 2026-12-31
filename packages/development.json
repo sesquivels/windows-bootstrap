@@ -3,11 +3,24 @@
   "Sources": [
     {
       "Packages": [
-        { "PackageIdentifier": "Neovim.Neovim" },
-        { "PackageIdentifier": "PuTTY.PuTTY" },
-        { "PackageIdentifier": "Balena.Etcher" },
-        { "PackageIdentifier": "CrystalDewWorld.CrystalDiskMark" },
-        { "PackageIdentifier": "TriliumNext.Notes" }
+        {
+          "PackageIdentifier": "Neovim.Neovim"
+        },
+        {
+          "PackageIdentifier": "PuTTY.PuTTY"
+        },
+        {
+          "PackageIdentifier": "Balena.Etcher"
+        },
+        {
+          "PackageIdentifier": "CrystalDewWorld.CrystalDiskMark"
+        },
+        {
+          "PackageIdentifier": "TriliumNext.Notes"
+        },
+        {
+          "PackageIdentifier": "Microsoft.VisualStudioCode"
+        }
       ],
       "SourceDetails": {
         "Argument": "https://cdn.winget.microsoft.com/cache",

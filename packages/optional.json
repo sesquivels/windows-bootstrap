@@ -11,6 +11,9 @@
         },
         {
           "PackageIdentifier": "ByteDance.Dola"
+        },
+        {
+          "PackageIdentifier": "FxSound.FxSound"
         }
       ],
       "SourceDetails": {
@@ -18,6 +21,22 @@
         "Identifier": "Microsoft.Winget.Source_8wekyb3d8bbwe",
         "Name": "winget",
         "Type": "Microsoft.PreIndexed.Package"
+      }
+    },
+    {
+      "Packages": [
+        {
+          "PackageIdentifier": "XP89119P9F2PCQ"
+        },
+        {
+          "PackageIdentifier": "9NKSQGP7F2NH"
+        }
+      ],
+      "SourceDetails": {
+        "Argument": "https://storeedgefd.dsx.mp.microsoft.com/v9.0",
+        "Identifier": "StoreEdgeFD",
+        "Name": "msstore",
+        "Type": "Microsoft.Rest"
       }
     }
   ]
