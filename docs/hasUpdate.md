@@ -1,46 +1,46 @@
 # Windows Bootstrap - Handoff / HAS Update
 
 **HAS = Hypothesis · Action · Status**  
-**Actualizado:** 2026-12-30, Costa Rica.  
-**Propósito:** recuperar contexto y decisiones sin repetir trabajo.
+**Actualizado:** 2026-12-31, Costa Rica.  
+**Propósito:** recuperar contexto, decisiones y evidencia sin repetir trabajo.
 
-> **Para futuras sesiones:** leer este documento y `architecture.md`, `security-and-key-recovery.md`, `data-dictionary.md`, `backup-format.md`, `recovery-workflow.md`, `user-experience.md`, `acceptance-criteria.md`. Contrastar con Git y código real. Documentado ≠ implementado ≠ probado.
+> **Futuras sesiones:** leer este documento y `architecture.md`, `security-and-key-recovery.md`, `data-dictionary.md`, `backup-format.md`, `recovery-workflow.md`, `user-experience.md`, `acceptance-criteria.md`. Verificar GitHub. Documentado ≠ implementado ≠ probado.
 
 ## Objetivo y alcance
 
-Crear consola interactiva C#/.NET autocontenida (`WindowsBootstrap.exe`) para **Respaldar** o **Restaurar** Windows por equipo y fecha, reutilizando PowerShell. **Primera versión funcional: ThinkPad T490 exclusivamente.** ThinkCentre y SteamPC diferidos. **NO formatear ThinkPad hasta validar recuperación integral limpia.**
+Crear consola C#/.NET autocontenida (`WindowsBootstrap.exe`) para **Respaldar** o **Restaurar** Windows, reutilizando PowerShell. **Primera versión: ThinkPad T490 exclusivamente**. ThinkCentre y SteamPC diferidos. **NO formatear ThinkPad hasta validar recuperación integral limpia.**
 
 ## Decisiones cerradas
 
 - Repositorio público `sesquivels/windows-bootstrap`, rama `main`; app futura en `app/WindowsBootstrap/`.
-- `packages/essential.json`, `development.json`, `optional.json` son grupos compartidos; `machines/thinkpad-t490.json` define E+D+O **predeterminados**.
-- Selector por teclado: `E`, `D`, `O` alternan grupos; `Enter` confirma; `Esc` cancela. Selección por operación, sin sobrescribir el perfil.
-- Elegir grupos de aplicaciones es independiente de elegir `configurationSets` a respaldar.
-- Snapshot privado inmutable con `manifest.json`, hashes y ZIP. El manifiesto incluye **`selectedPackageGroups`** (selección efectiva, no defaults) y `packages` (paquetes efectivos). Restauración usa selección congelada.
-- OneDrive DOM: raíz habitual `C:\mnt\oneDrive\DOM\Backups\WindowsBootstrap`; ruta variable en Windows limpio. No mover históricos `PowerShellProfile`.
-- GitHub: Releases y catálogo cifrado, sin respaldos reales ni PII en claro. Dashlane custodia clave manualmente; OpenBao fuera de alcance.
-- ZIP alternativa offline. Conflictos: comparar hash, respaldar destino, verificar y pedir autorización.
+- Grupos compartidos `packages/essential.json`, `development.json`, `optional.json`; perfil `machines/thinkpad-t490.json` con defaults E+D+O.
+- Selector: `E`, `D`, `O` alternan; Enter confirma; Esc cancela. Selección por operación, sin sobrescribir perfil.
+- `configurationSets` se eligen **independientemente** de categorías de paquetes.
+- Snapshot inmutable con `manifest.json`, hashes y ZIP. Manifiesto obligatorio: `selectedPackageGroups` (selección efectiva E/D/O), `selectedConfigurationSets` (configuraciones efectivas) y `packages` (lista efectiva). Los dos arrays de selección aceptan vacío y rechazan duplicados.
+- OneDrive DOM: raíz habitual `C:\mnt\oneDrive\DOM\Backups\WindowsBootstrap`, variable tras formatear. No mover históricos `PowerShellProfile`.
+- GitHub público: distribución y catálogo cifrado, sin respaldos reales ni PII en claro. Dashlane custodia clave manualmente; OpenBao excluido.
+- ZIP offline alternativo. Conflictos: comparar hash, respaldar destino y solicitar autorización.
 - C# coordina; PowerShell ejecuta. Documentar → implementar → probar → registrar.
 
 ## Evidencia y commits
 
-- Base PowerShell v0.5.3. Etapa 6 `fc825168`, docs iniciales `f22e662`, seguridad `801b52be`, contratos `83fdf170`, HAS inicial `bed7b059`.
-- HAS-002: esquemas `7656d39d`, pruebas `70c1929a`, corrección `1052947b`. **Validado por usuario en PowerShell 7.7.1: 4 PASS, 8 assertions, Exit Code 0.**
-- HAS-003 ThinkPad: perfil publicado `97abc1e`, prueba corregida `44b2efc`. **Usuario:** `[PASS] thinkpad-t490`, `[PASS] invalid machineId rejected`, `[PASS] missing package group rejected`, `HAS-003: PASS (1 machine profile(s), 2 negative checks)`, Exit Code 0. JSON aprobado por el usuario.
-- HAS-003 contrato de selección: docs `2651125`; `selectedPackageGroups` añadido a `schemas/backup.schema.json` y regresión actualizada en `f5f8c42`. **Regresión inicial:** 3 PASS, 1 FAIL (`backup: Cannot parse the JSON schema`). Se comprobó URI `$schema` alterada; usuario la corrigió localmente. **Regresión posterior:** 4 PASS, 8 assertions; commit de corrección confirmado en GitHub: `a3e0ff62bf8e693bf2c9da5906285b24b8fdbc44`.
-- HAS-003 documentación de selección efectiva: `data-dictionary.md` y `backup-format.md` alineados con el esquema. **Documentado, no probado como aplicación.** El contrato actual no tiene `selectedConfigurationSets`; extensión y pruebas pendientes antes de implementar respaldo de configuraciones.
-- Esta evidencia prueba casos sintéticos de esquema, **no** el selector C# ni la restauración integral. Evitar reintroducir metadatos `$schema` alterados al publicar desde conectores; validar el contenido recuperado.
-- `packages/inventory.json` existe localmente y está excluido por `.gitignore`; no publicar.
-- Perfil PowerShell activo y repositorio coincidieron previamente SHA-256 `243239CF225C2937C1182252B2A19E81C19FD4238E0BB4197FB9483BDEC5DB27`.
-- EXE, selector interactivo, catálogo cifrado operativo y restauración integral **no implementados**.
+- Base PowerShell v0.5.3; etapa 6 `fc825168`; docs iniciales `f22e662`; seguridad `801b52be`; contratos `83fdf170`; HAS inicial `bed7b059`.
+- HAS-002: esquemas `7656d39d`, pruebas `70c1929a`, corrección `1052947b`; **usuario validó 4 PASS, 8 assertions, Exit Code 0, PowerShell 7.7.1**.
+- HAS-003 ThinkPad: perfil `97abc1e`, test corregido `44b2efc`; **3 PASS, Exit Code 0**, perfil JSON aprobado por usuario.
+- HAS-003 grupos: docs `2651125`, `selectedPackageGroups` `f5f8c42`, URI corregida y pruebas 4 PASS / 8 assertions, commit `a3e0ff62bf8e693bf2c9da5906285b24b8fdbc44`.
+- HAS-003 configuraciones: primer intento `bb51e4c` introdujo esquema defectuoso (URI alterada y JSON truncado). En una corrección interactiva se sobrescribió temporalmente el archivo con `null`; se recuperó desde commit válido `a3e0ff62`, se añadió el campo mediante archivo temporal y se validó antes de reemplazar. **Usuario ejecutó `tests/test-schemas.ps1`: 4 PASS de esquemas + 5 PASS específicos (unknown, duplicate, missing, wrong-type rechazados; empty aceptado), Exit Code 0.** Commit local publicado por usuario y confirmado en GitHub: `3ecf0e01f5ec1b29d89a191b75a4b40a8d1a8f07`. Se verificó que la URI oficial y el campo obligatorio están presentes en GitHub.
+- **Lección:** no reescribir esquemas completos por cambios pequeños; nunca serializar un objeto nulo; validar JSON y esquema antes de reemplazar; usar scripts `.ps1` completos en vez de pegar bloques `try/catch/finally` en consola; inspeccionar contenido después de publicar desde conector (URI puede alterarse).
+- `packages/inventory.json` local está excluido por `.gitignore`; no publicar.
+- Perfil PowerShell activo y repo coincidieron previamente SHA-256 `243239CF225C2937C1182252B2A19E81C19FD4238E0BB4197FB9483BDEC5DB27`.
+- **EXE, selector C#, catálogo cifrado operativo y restauración integral no implementados.** Pruebas sintéticas no equivalen a recuperación integral.
 
 ## HAS: Hypothesis / Action / Status
 
 | ID | Hypothesis | Action | Status |
 |---|---|---|---|
 | HAS-001 | Contratos documentales coherentes | Revisión cruzada | Documentado; revisión final pendiente |
-| HAS-002 | Esquemas JSON validan datos sintéticos | `tests/test-schemas.ps1` | **VALIDADO: 4 PASS, exit 0 (base)** |
-| HAS-003 | ThinkPad usa grupos compartidos y selección E/D/O por operación | Perfil y contrato probados; docs alineados; selector pendiente | **En progreso** |
+| HAS-002 | Esquemas JSON validan datos sintéticos | `tests/test-schemas.ps1` | **VALIDADO (base)** |
+| HAS-003 | Perfil ThinkPad y selecciones efectivas por operación | Perfil y esquemas probados; selector C# pendiente | **En progreso** |
 | HAS-004 | Catálogo cifrado descubre respaldos antes de OneDrive | Contrato criptográfico y prueba en Windows limpio | Diseño parcial |
 | HAS-005 | Publicar sin token fijo en EXE | Autorización segura | Pendiente |
 | HAS-006 | Restaurar ZIP sin GitHub/OneDrive | Integridad y rutas | Pendiente |
@@ -51,11 +51,11 @@ Crear consola interactiva C#/.NET autocontenida (`WindowsBootstrap.exe`) para **
 
 ## NEXT STEP: HAS-003
 
-1. No crear perfiles ThinkCentre/SteamPC en este ciclo.
-2. `selectedPackageGroups` ya está en esquema y documentación. **Pendiente de decisión:** registrar selección efectiva de configuraciones mediante `selectedConfigurationSets` (no existe en el esquema actual); aprobar alcance, modificar esquema y tests antes de implementarla.
-3. Comprobar que `backup.schema.json` conserve la URI oficial de Draft 2020-12; no editar el esquema innecesariamente.
-4. Implementar selector de teclado E/D/O en `app/WindowsBootstrap/` cuando comience C#; probar combinaciones, Enter, Esc, no persistencia y plan efectivo.
-5. Registrar evidencia y commits; **no declarar selector implementado solo por tenerlo documentado**.
+1. Sincronizar commit documental. No repetir pruebas de esquema sin cambios.
+2. Implementar primer selector **de solo lectura** en `app/WindowsBootstrap/`: leer perfil ThinkPad, alternar E/D/O, seleccionar configuraciones por separado, Enter/Esc, mostrar plan efectivo sin instalar ni modificar Windows ni persistir defaults.
+3. Preparar pruebas automatizadas de combinaciones, vacío, cancelación y no persistencia; usuario valida en ThinkPad.
+4. Actualizar HAS con resultados y commit; no declarar selector implementado antes de prueba.
+5. ThinkCentre/SteamPC siguen fuera de alcance.
 
 ## Riesgos abiertos
 

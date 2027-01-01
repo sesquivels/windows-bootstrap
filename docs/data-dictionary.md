@@ -21,12 +21,12 @@
 - `machineId`: identificador estable; primera versión funcional `thinkpad-t490`.
 - `displayName`: nombre visible localmente.
 - `hardwareMatch`: sugerencia opcional, no autoridad única.
-- `packageGroups`: array obligatorio de grupos **predeterminados**, no una selección forzada.
+- `packageGroups`: array obligatorio de grupos **predeterminados**, no selección forzada.
 - `extraPackages`, `excludedPackages`: ajustes del perfil.
 - `configurationSets`: array obligatorio de configuraciones predeterminadas.
 - `manualSteps`: pasos opcionales.
 
-ThinkCentre y SteamPC se posponen. La selección interactiva de una operación no sobrescribe el perfil.
+ThinkCentre y SteamPC se posponen. La selección interactiva no sobrescribe el perfil.
 
 ## BackupSnapshot (`manifest.json`)
 
@@ -38,13 +38,14 @@ Campos obligatorios según `schemas/backup.schema.json`:
 - `createdAtUtc`: fecha/hora UTC ISO 8601.
 - `toolVersion`: versión del ejecutor.
 - `sourceOS`: objeto con `name` obligatorio y `version`, `build` opcionales.
-- **`selectedPackageGroups`**: array obligatorio de valores únicos de `essential`, `development`, `optional`; registra la selección **efectiva** E/D/O confirmada para este snapshot, no los defaults del perfil. El esquema actual permite array vacío; la interfaz deberá tratar explícitamente ese caso.
-- `packages`: array obligatorio de objetos con `packageId` y `source` (y `version` opcional); registra los paquetes efectivos resultantes, no solo sus categorías.
+- **`selectedPackageGroups`**: array obligatorio de valores únicos `essential`, `development`, `optional`; selección **efectiva** E/D/O, no defaults. Permite array vacío.
+- **`selectedConfigurationSets`**: array obligatorio e independiente, de valores únicos `powershell-profile`, `windows-terminal`, `nerd-fonts`, `ps-colorscripts`, `development-settings`; selección **efectiva** de configuraciones. Permite array vacío.
+- `packages`: array obligatorio de objetos con `packageId` y `source` (`version` opcional); paquetes efectivos resultantes.
 - `files`: array obligatorio de `BackupFile`.
 
-Campos opcionales actuales: `manualSteps`, `exclusions`.
+Opcionales: `manualSteps`, `exclusions`.
 
-**Configuraciones efectivas:** el usuario seleccionará `configurationSets` de forma independiente de E/D/O. El esquema `backup.schema.json` **todavía no contiene** `selectedConfigurationSets` y rechaza campos desconocidos (`additionalProperties: false`). Por tanto, no debe afirmarse que el manifiesto ya conserva esa selección. Antes de implementar el respaldo de configuraciones, se deberá acordar y validar una extensión del contrato, con pruebas positivas y negativas; mientras tanto, el selector E/D/O no debe modificar ni inferir esa selección.
+**Validación:** PowerShell 7.7.1, 4 casos de esquema y 5 comprobaciones específicas de `selectedConfigurationSets`, Exit Code 0 reportado por usuario, commit `3ecf0e01`. Esto no prueba todavía la creación real de un snapshot. La interfaz deberá comunicar explícitamente selecciones vacías y no inferir configuraciones a partir de categorías.
 
 ## BackupFile
 
@@ -75,10 +76,10 @@ Contenedor remoto público: campos conceptuales `envelopeVersion`, `cipherSuite`
 
 ## Reglas transversales
 
-- Validar esquema y semántica antes de utilizar un respaldo; el JSON Schema no comprueba por sí solo la correspondencia entre grupos y paquetes.
+- Validar esquema y semántica antes de utilizar un respaldo; JSON Schema no comprueba por sí solo la correspondencia entre grupos, configuraciones, paquetes y archivos.
 - Rechazar rutas absolutas, `..`, enlaces peligrosos, duplicados y destinos no permitidos en ZIP.
 - Verificar hashes y tamaños antes de restaurar; integridad no demuestra autenticidad ni autorización.
-- Sin información personal identificable ni claves en claro en GitHub.
+- Sin PII ni claves en claro en GitHub.
 - GitHub contiene descubrimiento cifrado; OneDrive DOM conserva respaldos privados.
 
 Ver `security-and-key-recovery.md` y `backup-format.md`.
